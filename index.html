@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HumanSales AI — High-Ticket Sales Roleplay Simulator</title>
+    <meta name="description" content="Realistic high-ticket live voice call, objection handling, DM appointment setting, and sales closing roleplay simulator." />
+    <meta property="og:title" content="HumanSales AI — High-Ticket Sales Roleplay Simulator" />
+    <meta property="og:description" content="Realistic high-ticket live voice call, objection handling, DM appointment setting, and sales closing roleplay simulator." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          document.documentElement.classList.remove('dark');
+          document.documentElement.setAttribute('data-theme', 'light');
+          localStorage.setItem('hs_theme_pref', 'light');
+          var q = localStorage.getItem('hs_3d_quality');
+          document.documentElement.setAttribute('data-quality', q === 'high' || q === 'low' ? q : 'balanced');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F5F7FB] text-[#0F172A] antialiased selection:bg-[#2563EB]/20 selection:text-[#0F172A]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

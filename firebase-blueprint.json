@@ -1,0 +1,288 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-free, owner-scoped profile and training preferences for a HumanSales AI user (no PII email stored here).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name."
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "HTTPS avatar URL or empty string."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user"],
+          "description": "Immutable client role for future SaaS RBAC."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free"],
+          "description": "Immutable client subscription plan identifier for future SaaS launch."
+        },
+        "workspaceType": {
+          "type": "string",
+          "enum": ["personal"],
+          "description": "Workspace scope (personal now, ready for team expansion)."
+        },
+        "englishPreference": {
+          "type": "string",
+          "enum": ["British", "American", "Australian", "International"],
+          "description": "Preferred English coaching variant."
+        },
+        "accentPreference": {
+          "type": "string",
+          "enum": ["british", "american", "australian", "canadian", "random"],
+          "description": "Default prospect voice accent."
+        },
+        "defaultDifficulty": {
+          "type": "string",
+          "enum": ["Beginner", "Intermediate", "Advanced", "Expert", "Elite"],
+          "description": "Default roleplay difficulty."
+        },
+        "defaultOfferPrice": {
+          "type": "number",
+          "description": "Default training offer price."
+        },
+        "defaultIndustry": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Default sales industry."
+        },
+        "defaultMarket": {
+          "type": "string",
+          "enum": ["UK", "US", "UAE", "Canada", "Australia", "India"],
+          "description": "Default target market."
+        },
+        "showLiveEmotionPanel": {
+          "type": "boolean",
+          "description": "Toggle live emotion coaching panel."
+        },
+        "realisticTypingSpeed": {
+          "type": "boolean",
+          "description": "Toggle realistic DM typing speed."
+        },
+        "enableVoiceReadout": {
+          "type": "boolean",
+          "description": "Toggle browser voice readout."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light"],
+          "description": "UI appearance theme."
+        },
+        "whisperCoachMode": {
+          "type": "string",
+          "enum": ["off", "beginner", "intermediate", "expert"],
+          "description": "Default Live Whisper Coach intensity."
+        },
+        "dailyGoals": {
+          "type": "object",
+          "description": "Personal daily training goal targets."
+        },
+        "voiceSettings": {
+          "type": "object",
+          "description": "User voice training preferences."
+        },
+        "termsAcceptedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp when user accepted Terms and Privacy."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "fullName",
+        "photoUrl",
+        "role",
+        "plan",
+        "workspaceType",
+        "englishPreference",
+        "accentPreference",
+        "defaultDifficulty",
+        "defaultOfferPrice",
+        "defaultIndustry",
+        "defaultMarket",
+        "showLiveEmotionPanel",
+        "realisticTypingSpeed",
+        "enableVoiceReadout",
+        "theme",
+        "whisperCoachMode",
+        "termsAcceptedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Isolated PII document storing the user's private email address.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "createdAt", "updatedAt"]
+    },
+    "WorkspaceRecord": {
+      "title": "WorkspaceRecord",
+      "description": "Strictly owner-scoped envelope for per-user training records across all HumanSales AI modules.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "payload": {
+          "type": "object",
+          "description": "Native Firestore map containing the module record fields."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "kind", "payload", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only workspace root and user profile preferences."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Isolated PII document (email address), strictly owner-readable and owner-writable."
+    },
+    "/users/{userId}/sessions/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "Saved DM Setter, Closer, Voice Call, Cold Call, and all roleplay sessions."
+    },
+    "/users/{userId}/prospects/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "Completely isolated prospect memory per user."
+    },
+    "/users/{userId}/crm_leads/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated CRM simulator leads."
+    },
+    "/users/{userId}/activities/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated recent activity log."
+    },
+    "/users/{userId}/bootcamp/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated 30-day bootcamp progress."
+    },
+    "/users/{userId}/call_breakdowns/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated call breakdown analyses."
+    },
+    "/users/{userId}/comp_scenarios/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated commission scenarios."
+    },
+    "/users/{userId}/resumes/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated resumes and portfolios."
+    },
+    "/users/{userId}/conv_intel/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated conversation intelligence reports."
+    },
+    "/users/{userId}/replays/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated customer replay lab records."
+    },
+    "/users/{userId}/championships/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated championship challenge records."
+    },
+    "/users/{userId}/certifications/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated certification attempts and awards."
+    },
+    "/users/{userId}/job_applications/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated career launch job application tracker."
+    },
+    "/users/{userId}/multichannel_threads/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated multi-channel simulated prospect journeys."
+    },
+    "/users/{userId}/deal_rooms/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated enterprise deal room simulations."
+    },
+    "/users/{userId}/battle_results/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated AI competitor battle arena results."
+    },
+    "/users/{userId}/ethics_assessments/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated ethics & compliance lab assessments."
+    },
+    "/users/{userId}/workspace_state/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "User-isolated coach chat history, academy plan, tonality comparisons, daily targets, sales company state, and migration sentinel."
+    }
+  }
+}

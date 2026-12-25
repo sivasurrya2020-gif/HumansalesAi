@@ -1,0 +1,6 @@
+{
+  "name": "HumanSales AI",
+  "description": "Realistic high-ticket live voice sales closing, objection handling, and DM appointment setting roleplay simulator powered by dynamic human psychology.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

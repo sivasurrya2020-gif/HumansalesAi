@@ -1,0 +1,1107 @@
+# HUMANSALES AI — COMPLETE UI/UX REBUILD, PERFORMANCE OPTIMISATION & PROFESSIONAL COMMUNICATION ACADEMY
+
+## MASTER IMPLEMENTATION PROMPT
+
+Act as an elite product engineering team with expertise in:
+
+- Senior Full-Stack Developer
+- Principal UI/UX Designer
+- Premium SaaS Design Architect
+- 3D Web Experience Designer
+- Motion Graphics Engineer
+- Web Performance Engineer
+- AI Voice Training Engineer
+- Professional English Communication Coach
+- British English Accent Specialist
+- American English Accent Specialist
+- Corporate Interview Training Expert
+- Sales Career Development Coach
+
+Your task is to deeply inspect, repair, redesign and upgrade my existing application:
+
+**HUMANSALES AI**
+
+Website: https://humansales-ai.ai.studio/
+
+I want to transform this application into a premium, fast, visually stunning, professional AI-powered sales and communication training platform.
+
+This is not a simple colour update.
+
+I want a complete application-wide quality transformation.
+
+My priorities, in order:
+
+1. Professional and clean premium UI.
+2. A completely working colour and theme system.
+3. Fast loading and smooth performance.
+4. Beautiful sales-related 3D models and animations.
+5. Realistic sales training experience.
+6. British and American accent training from beginner to expert.
+7. Professional live AI interview training.
+8. Fully working existing and new features.
+
+---
+
+# PART 1 — CRITICAL: FIND WHY THE PREVIOUS COLOUR CHANGES DID NOT WORK
+
+The previous design instructions did not successfully change the website's overall colours.
+
+Do not simply apply another CSS gradient.
+
+Investigate the actual implementation.
+
+### Step 1: Inspect the entire project
+
+Inspect:
+
+- Project structure.
+- Main application entry point.
+- Global CSS.
+- Tailwind configuration, if used.
+- CSS variables.
+- Theme provider.
+- Component-level styles.
+- Dark and light theme logic.
+- Sidebar styles.
+- Dashboard styles.
+- Individual page styles.
+- UI component library.
+- Third-party styling dependencies.
+- Existing routing.
+- Responsive breakpoints.
+
+### Step 2: Identify the real problem
+
+Investigate whether:
+
+- Old CSS overrides the new theme.
+- CSS variables are not connected to components.
+- Tailwind classes are not being generated.
+- Components use hardcoded colours.
+- Theme provider is missing or incorrectly configured.
+- Multiple competing design systems exist.
+- Inline styles override global styles.
+- Some pages use separate styling systems.
+- Browser caching or stale builds prevent updated styles from appearing.
+
+Do not assume the cause. Verify it in the code.
+
+### Step 3: Fix the root cause
+
+Create one central design-token system.
+
+All pages and components must consume the same design tokens.
+
+Remove conflicting legacy colour definitions carefully.
+
+Do not remove functionality while cleaning CSS.
+
+### Mandatory theme verification
+
+After implementation:
+
+- Change the primary background colour temporarily to verify global propagation.
+- Verify the sidebar changes.
+- Verify the dashboard changes.
+- Verify every simulator changes.
+- Verify modals, forms, charts and dropdowns change.
+- Verify light mode and dark mode.
+- Reload the application and confirm the selected theme persists.
+
+Do not report the colour system as fixed until this verification passes.
+
+---
+
+# PART 2 — NEW PREMIUM DESIGN IDENTITY
+
+Create a unique visual identity:
+
+**HUMANSALES AI — INTELLIGENCE IN MOTION**
+
+Design direction:
+
+Premium AI command centre + sophisticated enterprise SaaS + realistic sales training environment.
+
+Visual inspiration:
+
+- Apple-level simplicity.
+- Linear-level consistency.
+- Stripe-level polish.
+- Vercel-level minimalism.
+- High-end 3D product experiences.
+- Modern AI interfaces.
+
+Do not copy any existing website.
+
+Create an original design language.
+
+### Colour palette
+
+Primary dark theme:
+
+| Purpose | Colour |
+|---|---|
+| Main background | #080C16 |
+| Secondary background | #0D1422 |
+| Elevated surfaces | #151F31 |
+| Card surface | #19263A |
+| Primary blue | #477DFF |
+| Electric cyan | #39D9F2 |
+| Violet accent | #9675FF |
+| Primary text | #F5F7FC |
+| Secondary text | #A7B3C8 |
+| Muted text | #738198 |
+| Success | #35C995 |
+| Warning | #F2B866 |
+| Error | #FF687C |
+
+Use blue and cyan for AI intelligence.
+
+Use violet for advanced training features.
+
+Use emerald for successful performance.
+
+Use warning and error colours only when meaningful.
+
+### Design rules
+
+- Clean layouts.
+- Strong typography.
+- Consistent spacing.
+- Beautiful card hierarchy.
+- Subtle borders.
+- Controlled shadows.
+- Elegant gradients.
+- High readability.
+- No unnecessary neon.
+- No excessive glass effects.
+- No overcrowded dashboards.
+
+The website must look premium, not noisy.
+
+### Light theme
+
+Create a complete premium light mode:
+
+- Pearl white backgrounds.
+- Soft grey sections.
+- Frosted white surfaces.
+- Navy typography.
+- Restrained blue and violet accents.
+
+Every component must work in both themes.
+
+Add a working theme switcher.
+
+---
+
+# PART 3 — COMPLETE UI/UX REDESIGN
+
+Redesign every existing page.
+
+Do not leave old pages with their old colours.
+
+### Global layout
+
+Create:
+
+- Premium sidebar.
+- Clean top navigation.
+- Consistent page headers.
+- Modern content layout.
+- Beautiful card components.
+- Responsive navigation.
+- User profile area.
+- Notification centre.
+- Search functionality.
+- Theme controls.
+
+### Sidebar
+
+Organise the modules into logical categories.
+
+Use consistent icons and clear labels.
+
+Include:
+
+- Smooth active navigation.
+- Elegant hover states.
+- Collapsible sidebar.
+- Mobile drawer.
+- Tooltips.
+- User profile.
+- Settings.
+
+Every navigation item must open its correct page.
+
+### Dashboard
+
+Create a visually impressive but clean dashboard.
+
+Include:
+
+- Welcome section.
+- Daily training objective.
+- Current skill level.
+- Training streak.
+- Overall sales skill score.
+- DM setter performance.
+- Closing performance.
+- Communication score.
+- Recent activities.
+- Training recommendations.
+- Weekly performance chart.
+- Skill development radar chart.
+
+Use real saved user data.
+
+Show useful empty states when data is unavailable.
+
+Do not invent scores or training history.
+
+---
+
+# PART 4 — SALES-RELATED 3D MODELS AND VISUAL EXPERIENCES
+
+I want actual sales-related 3D visual experiences, not random decorative objects.
+
+Create a cohesive 3D visual language.
+
+### 3D objects and scenes
+
+1. **AI Neural Brain**
+   - Represents sales intelligence.
+   - Glowing neural connections.
+   - Subtle rotation.
+   - Interactive lighting.
+
+2. **Sales Conversation Network**
+   - Represents prospect conversations.
+   - Connected nodes.
+   - Relationship visualisation.
+   - Animated conversation paths.
+
+3. **Sales Performance Globe**
+   - Represents global sales activity.
+   - Elegant global network.
+   - Interactive data points.
+
+4. **Sales Growth Structure**
+   - Represents skill development.
+   - Animated progress levels.
+   - Visual progression.
+
+5. **Voice Training Visual**
+   - 3D voice orb.
+   - Audio-reactive waveforms.
+   - Sound frequency visualisation.
+
+6. **Sales Deal Room**
+   - 3D deal pipeline.
+   - Stakeholder relationship graph.
+   - Deal progress visualisation.
+
+### Implementation
+
+Use Three.js or React Three Fiber only where compatible with the existing application.
+
+Use optimised 3D models and lightweight assets.
+
+Use lazy loading for heavy scenes.
+
+Create graceful 2D fallbacks.
+
+Do not use large 3D objects on every screen.
+
+Keep 3D visuals focused on meaningful sales-related experiences.
+
+---
+
+# PART 5 — STUNNING BUT PROFESSIONAL ANIMATION SYSTEM
+
+Implement a consistent motion system.
+
+Include:
+
+- Smooth page transitions.
+- Sidebar transitions.
+- Card hover effects.
+- Interactive 3D scenes.
+- Animated chart entrances.
+- Progress animations.
+- Button feedback.
+- Modal transitions.
+- Audio visualisation.
+- Conversation typing indicators.
+- AI processing indicators.
+
+Animations must feel natural and premium.
+
+Avoid:
+
+- Constant spinning.
+- Excessive particles.
+- Heavy background animations.
+- Distracting motion.
+- Unnecessary parallax.
+- Animations that reduce performance.
+
+Respect reduced-motion preferences.
+
+---
+
+# PART 6 — PERFORMANCE: SPEED IS A PRIORITY
+
+The application must remain fast even with advanced visuals.
+
+Audit and optimise:
+
+- Initial page load.
+- JavaScript bundle size.
+- Unnecessary component re-renders.
+- Large dependencies.
+- Image sizes.
+- 3D model sizes.
+- Animation performance.
+- API requests.
+- Database queries.
+- Chat history loading.
+- Voice session handling.
+
+### Performance requirements
+
+- Lazy-load heavy modules.
+- Split code by routes.
+- Load 3D scenes only when required.
+- Use optimised assets.
+- Avoid unnecessary network requests.
+- Cache appropriate data.
+- Use pagination for long histories.
+- Avoid loading every module at once.
+- Avoid memory leaks in voice sessions.
+- Use skeleton loading states.
+
+Measure performance before and after optimisation.
+
+Target a fast, responsive experience on normal laptops and desktops.
+
+Do not sacrifice application functionality to achieve speed.
+
+---
+
+# PART 7 — BRITISH ENGLISH ACCENT TRAINING ACADEMY
+
+Create a complete professional training module:
+
+**BRITISH ENGLISH ACCENT MASTERY**
+
+Purpose: Train me to understand and speak clear, natural, professional British English.
+
+This must be a structured learning academy from absolute beginner to advanced professional level.
+
+Do not make it a collection of random pronunciation tips.
+
+## British accent learning paths
+
+Teach primarily a clear, contemporary standard southern British English pronunciation model, often called modern RP or contemporary standard British pronunciation.
+
+Explain that British English has many regional accents and that one model is not superior to another.
+
+### Level 1 — Absolute Beginner
+
+Teach:
+
+- English sound awareness.
+- Alphabet sounds.
+- Basic phonetics.
+- Vowels and consonants.
+- Short and long vowel sounds.
+- Basic word pronunciation.
+- Syllables.
+- Word stress.
+- Basic listening.
+- Common pronunciation mistakes.
+
+Include slow audio demonstrations and repetition exercises.
+
+### Level 2 — Foundation
+
+Teach:
+
+- British vowel sounds.
+- Consonant clarity.
+- The British /ɑː/ sound.
+- The British /ɒ/ sound.
+- The British /ɔː/ sound.
+- The British /əʊ/ diphthong.
+- Schwa.
+- Word stress.
+- Sentence stress.
+- Connected speech.
+
+Use IPA symbols with simple explanations.
+
+### Level 3 — Intermediate
+
+Teach:
+
+- Linking sounds.
+- Weak forms.
+- Contractions.
+- Natural rhythm.
+- Intonation.
+- Rising and falling tones.
+- Connected speech.
+- Natural conversational pronunciation.
+- Listening to native-speed conversations.
+
+### Level 4 — Upper Intermediate
+
+Teach:
+
+- Advanced vowel distinctions.
+- Clear consonant endings.
+- Natural British rhythm.
+- Professional vocabulary pronunciation.
+- Polite British expressions.
+- Natural conversational phrases.
+- Understanding fast British speech.
+- Professional telephone conversations.
+
+### Level 5 — Advanced Professional
+
+Teach:
+
+- Executive communication.
+- Business presentations.
+- Sales discovery calls.
+- Client conversations.
+- Objection handling.
+- Professional storytelling.
+- Negotiation language.
+- Persuasive communication.
+- Interview communication.
+- Advanced listening comprehension.
+
+### Level 6 — Expert Performance
+
+Train for:
+
+- Professional sales calls.
+- High-ticket sales conversations.
+- International client meetings.
+- Leadership communication.
+- Advanced presentations.
+- Spontaneous conversation.
+- Accent consistency.
+- Natural speech rhythm.
+- Confident and clear delivery.
+
+The objective is intelligible, natural, professional speech, not pretending to be someone from a particular region.
+
+## British accent training exercises
+
+Build:
+
+1. Listen and repeat.
+2. Minimal pair practice.
+3. Word pronunciation challenge.
+4. Sentence shadowing.
+5. Paragraph reading.
+6. Spontaneous speaking.
+7. British conversation roleplay.
+8. Telephone conversation simulation.
+9. Sales-call pronunciation practice.
+10. Daily pronunciation assessment.
+
+### British accent assessment
+
+Evaluate:
+
+- Vowel accuracy.
+- Consonant clarity.
+- Word stress.
+- Sentence stress.
+- Intonation.
+- Rhythm.
+- Fluency.
+- Listening comprehension.
+- Overall intelligibility.
+
+Provide:
+
+- Correct pronunciation.
+- Explanation of mistakes.
+- Model audio.
+- Repeat exercise.
+- Progress tracking.
+
+Do not claim to detect an accent perfectly from one recording.
+
+Use actual audio analysis where supported and clearly distinguish measured results from AI estimates.
+
+---
+
+# PART 8 — AMERICAN ENGLISH ACCENT TRAINING ACADEMY
+
+Create a separate module:
+
+**AMERICAN ENGLISH ACCENT MASTERY**
+
+Teach a clear, broadly understood General American pronunciation model.
+
+Explain regional differences without treating one accent as universally correct.
+
+Use the same six-stage structure as British training.
+
+### Level 1 — Beginner
+
+- Basic American pronunciation.
+- Vowel awareness.
+- Consonants.
+- Basic phonetics.
+- Common words.
+- Basic listening.
+- Pronunciation foundations.
+
+### Level 2 — Foundation
+
+- General American vowels.
+- American /r/ pronunciation.
+- Flap T.
+- American vowel contrasts.
+- Word stress.
+- Basic sentence rhythm.
+
+### Level 3 — Intermediate
+
+- Connected speech.
+- Linking.
+- Reductions.
+- Natural contractions.
+- Intonation.
+- Sentence rhythm.
+- Everyday conversations.
+
+### Level 4 — Upper Intermediate
+
+- Fast American speech.
+- Natural pronunciation.
+- Professional vocabulary.
+- Telephone communication.
+- Listening comprehension.
+- Workplace conversations.
+
+### Level 5 — Advanced Professional
+
+- American business communication.
+- Sales conversations.
+- Presentations.
+- Negotiations.
+- Client meetings.
+- Persuasive communication.
+- Interview answers.
+- Executive communication.
+
+### Level 6 — Expert Performance
+
+- High-ticket sales calls.
+- Discovery conversations.
+- Objection handling.
+- Professional storytelling.
+- Spontaneous speaking.
+- Leadership conversations.
+- Confident presentations.
+- Natural conversational delivery.
+
+### American accent exercises
+
+- Listen and repeat.
+- Minimal pairs.
+- Flap T exercises.
+- R pronunciation.
+- Shadowing.
+- Reading practice.
+- Live conversation practice.
+- Sales roleplay.
+- Professional meeting simulation.
+- Interview roleplay.
+
+Provide the same detailed progress tracking and pronunciation feedback as the British academy.
+
+---
+
+# PART 9 — BRITISH VS AMERICAN ACCENT COMPARISON LAB
+
+Create a dedicated comparison environment.
+
+Allow users to compare:
+
+- Same word in British and American pronunciation.
+- Same sentence in both accents.
+- Vowel differences.
+- R pronunciation.
+- T pronunciation.
+- Stress differences.
+- Common vocabulary differences.
+- Everyday expressions.
+- Professional business expressions.
+
+Display two side-by-side training panels.
+
+Provide:
+
+- British model audio.
+- American model audio.
+- IPA transcription.
+- Slow pronunciation.
+- Normal-speed pronunciation.
+- Repeat button.
+- Recording button.
+- User-versus-model comparison.
+
+The user must be able to switch between both learning paths.
+
+Never mix the two pronunciation models without explaining the difference.
+
+---
+
+# PART 10 — LIVE AI INTERVIEW TRAINING: EXPERT LEVEL
+
+Create a complete module:
+
+**HUMANSALES AI — LIVE INTERVIEW SIMULATOR**
+
+This must feel like a realistic professional interview.
+
+It should train the user from beginner to expert.
+
+Do not create only a static question-and-answer page.
+
+Build a genuinely interactive AI interviewer.
+
+## Interview modes
+
+1. Beginner Interview.
+2. HR Interview.
+3. Sales Fresher Interview.
+4. DM Setter Interview.
+5. Appointment Setter Interview.
+6. SDR Interview.
+7. High Ticket Closer Interview.
+8. International Remote Job Interview.
+9. British Company Interview.
+10. American Company Interview.
+11. Behavioural Interview.
+12. Technical Sales Interview.
+13. Pressure Interview.
+14. Final-Round Interview.
+15. Executive-Level Interview.
+
+## Live interview environment
+
+Create a professional virtual interview room.
+
+Include:
+
+- AI interviewer avatar or professional visual representation.
+- Voice input.
+- Voice output.
+- Live conversation.
+- Live transcript.
+- Interview timer.
+- Question display.
+- Interview progress.
+- Answer recording.
+- Session controls.
+- Interview report.
+
+Use actual voice functionality where available.
+
+Do not display fake listening or speaking indicators.
+
+## Interviewer personalities
+
+Support:
+
+- Friendly HR interviewer.
+- Professional recruiter.
+- Strict hiring manager.
+- Experienced sales manager.
+- British interviewer.
+- American interviewer.
+- Challenging executive interviewer.
+
+Each interviewer should have a distinct communication style.
+
+## Realistic interview behaviour
+
+The AI interviewer must:
+
+- Ask one question at a time.
+- Listen to the full answer.
+- Ask relevant follow-up questions.
+- Challenge vague answers.
+- Ask for real examples.
+- Detect unclear answers.
+- Ask clarification questions.
+- Adjust difficulty dynamically.
+- React naturally to the candidate's answers.
+
+Do not make every interview follow a fixed script.
+
+Do not reveal suggested answers before the user responds unless training mode is selected.
+
+## Interview difficulty
+
+Beginner:
+- Simple introduction.
+- Education.
+- Career goals.
+- Basic communication.
+
+Intermediate:
+- Strengths and weaknesses.
+- Handling rejection.
+- Sales experience.
+- Communication challenges.
+- Customer scenarios.
+
+Advanced:
+- Objection handling.
+- Sales targets.
+- Difficult customers.
+- Performance pressure.
+- Remote work situations.
+- Team collaboration.
+
+Expert:
+- Complex sales scenarios.
+- Challenging behavioural questions.
+- Performance-based questions.
+- Strategic sales thinking.
+- Negotiation scenarios.
+- Difficult hiring-manager follow-ups.
+- Unexpected questions.
+- Final-round pressure interviews.
+
+## Interview feedback engine
+
+After each answer, analyse:
+
+- Relevance.
+- Clarity.
+- Structure.
+- Confidence indicators where measurable.
+- Grammar.
+- Vocabulary.
+- Fluency.
+- Pronunciation.
+- Professional tone.
+- Answer quality.
+
+Give feedback in simple English.
+
+Show:
+
+1. What was good.
+2. What needs improvement.
+3. Why the answer needs improvement.
+4. A better answer structure.
+5. A natural sample answer.
+6. A practice exercise.
+
+Never invent work experience or qualifications in suggested answers.
+
+Encourage honest answers.
+
+## Interview scoring
+
+Create separate scores for:
+
+- Communication.
+- Answer structure.
+- Role knowledge.
+- Sales understanding.
+- Confidence and delivery.
+- Listening.
+- Problem-solving.
+- Professionalism.
+
+Use transparent scoring criteria.
+
+Do not present AI-estimated confidence or personality as objective psychological facts.
+
+## Interview practice modes
+
+- Practice mode: coaching after every answer.
+- Realistic mode: feedback after the interview.
+- Pressure mode: challenging interviewer.
+- Assessment mode: scored interview without hints.
+- British English mode.
+- American English mode.
+
+Allow users to repeat the same interview and compare improvements.
+
+---
+
+# PART 11 — CONNECT ACCENT TRAINING TO INTERVIEW AND SALES TRAINING
+
+This is important.
+
+British and American accent training must not remain isolated modules.
+
+Connect them to:
+
+- DM Setter Simulator.
+- High Ticket Closer Simulator.
+- Cold Calling Simulator.
+- Gemini Live Voice Simulator.
+- English Fluency Trainer.
+- LinkedIn Interview Simulator.
+- Career Launch Centre.
+
+Examples:
+
+Before a British client sales roleplay, allow the user to select British pronunciation practice.
+
+Before an American client interview, allow the user to select American pronunciation practice.
+
+During training, provide optional pronunciation and communication feedback.
+
+After the session, show improvements and suggested exercises.
+
+Do not force accent correction during normal sales conversations.
+
+The primary objective is clear, confident communication.
+
+---
+
+# PART 12 — COMPLETE EXISTING MODULE PRESERVATION
+
+Inspect and preserve all existing modules.
+
+This includes:
+
+- Dashboard.
+- DM Setter Simulator.
+- High Ticket Closer Simulator.
+- Gemini Live Voice Roleplay.
+- Industry Library.
+- Prospect Personality Generator.
+- Difficulty Levels.
+- Chat History.
+- AI Sales Coach.
+- Performance Analytics.
+- Progress Tracking.
+- British/American English settings.
+- Cold Calling Simulator.
+- No Mercy Mode.
+- Tonality Trainer.
+- Setter Audition Mode.
+- Daily Sales Academy.
+- Follow-up Mastery.
+- Negotiation Simulator.
+- English Fluency Trainer.
+- Prospect Memory Engine.
+- AI Competitor Mode.
+- CRM Simulator.
+- Full Sales Call Breakdown.
+- Real Sales Company Simulator.
+- 30-Day Sales Bootcamp.
+- Daily Sales Target Challenge.
+- Sales Floor Simulator.
+- Live Sales Manager.
+- Discovery Mastery Lab.
+- Trust Meter.
+- Hidden Agenda.
+- Salary Negotiation Trainer.
+- Commission Calculator.
+- Resume and Portfolio Builder.
+- LinkedIn Interview Simulator.
+- Deal Rescue Simulator.
+
+Preserve all working functionality and existing user data.
+
+Do not reintroduce removed video-avatar services.
+
+Keep the existing Gemini Live integration where supported.
+
+---
+
+# PART 13 — DATA, AI AND SECURITY
+
+- Keep API keys server-side.
+- Never expose secrets in frontend code.
+- Preserve authentication.
+- Keep personal training data private.
+- Save training history.
+- Save accent assessment history.
+- Save interview reports.
+- Save user progress.
+- Isolate data by user account.
+- Avoid duplicate database records.
+- Handle API failures properly.
+
+Use existing infrastructure wherever possible.
+
+Do not introduce unnecessary paid services.
+
+Clearly report any feature that requires a new API, paid service or external account.
+
+---
+
+# PART 14 — IMPLEMENTATION ORDER
+
+Do not attempt to change the entire codebase in one risky operation.
+
+Work in the following order:
+
+**PHASE 1 — Complete Technical Audit**
+- Inspect all pages.
+- Find why colours do not change.
+- Identify CSS conflicts.
+- Identify performance issues.
+- Create a technical report.
+
+**PHASE 2 — Fix Design Foundation**
+- Central design tokens.
+- Global theme provider.
+- Dark theme.
+- Light theme.
+- Typography.
+- Sidebar.
+- Navigation.
+- Reusable components.
+
+Verify colour changes across the entire application.
+
+**PHASE 3 — Premium UI/UX Redesign**
+- Dashboard.
+- Simulators.
+- Analytics.
+- CRM.
+- Settings.
+- Remaining modules.
+
+**PHASE 4 — Performance**
+- Optimise bundle size.
+- Lazy-load modules.
+- Optimise 3D.
+- Improve rendering.
+- Test page load and responsiveness.
+
+**PHASE 5 — Sales-Related 3D and Animation**
+- AI neural brain.
+- Conversation network.
+- Sales growth visuals.
+- Audio visualisation.
+- Meaningful animations.
+
+**PHASE 6 — British Accent Academy**
+- Six learning levels.
+- Pronunciation lessons.
+- Listening and speaking exercises.
+- Assessment and tracking.
+
+**PHASE 7 — American Accent Academy**
+- Six learning levels.
+- Pronunciation lessons.
+- Listening and speaking exercises.
+- Assessment and tracking.
+
+**PHASE 8 — Accent Comparison Lab**
+- British versus American.
+- Audio comparison.
+- Pronunciation exercises.
+
+**PHASE 9 — Live AI Interview Academy**
+- Interview environment.
+- AI interviewer.
+- Voice interaction.
+- Adaptive questions.
+- Expert-level assessment.
+- Feedback and progress tracking.
+
+**PHASE 10 — Integration and Testing**
+- Connect new modules to existing training.
+- Test all routes.
+- Test all interactions.
+- Test voice features.
+- Test theme persistence.
+- Test data persistence.
+- Test responsive layouts.
+- Test performance.
+
+---
+
+# PART 15 — MANDATORY ACCEPTANCE TESTS
+
+Do not claim completion based on visual appearance alone.
+
+### Design tests
+- Does the entire website use the new colour system?
+- Does every page have consistent typography?
+- Does dark mode work?
+- Does light mode work?
+- Does the theme persist after refresh?
+- Are all components readable?
+- Does every page look professionally designed?
+
+### Functionality tests
+- Do all sidebar links work?
+- Do all buttons work?
+- Do forms validate?
+- Do charts use real data?
+- Do simulators function?
+- Does voice training work?
+- Does interview training work?
+- Does progress save?
+
+### Performance tests
+- Does the dashboard load efficiently?
+- Are 3D scenes lazy-loaded?
+- Are animations smooth?
+- Are there unnecessary re-renders?
+- Does the mobile layout work?
+- Are there console errors?
+
+### Accent training tests
+- Are all six British levels available?
+- Are all six American levels available?
+- Are pronunciation exercises interactive?
+- Is audio playback connected to real audio?
+- Can the user record and practise?
+- Are assessments saved?
+
+### Interview tests
+- Can the user start an interview?
+- Does the AI ask one question at a time?
+- Does it listen and respond appropriately?
+- Does it ask follow-up questions?
+- Does it adapt to answers?
+- Does it generate a meaningful final report?
+
+---
+
+# FINAL INSTRUCTION
+
+Do not just tell me what you plan to do.
+
+Inspect the existing application and implement the improvements.
+
+If you cannot complete everything in one execution, finish the current phase properly, test it, and then continue with the next phase.
+
+Never pretend a feature is implemented when it is only a mockup.
+
+Never replace real functionality with decorative UI.
+
+Never sacrifice speed for visual effects.
+
+The final HumanSales AI experience must be:
+
+**CLEAN. PREMIUM. FAST. INTELLIGENT. VISUALLY STUNNING. PROFESSIONAL. FULLY FUNCTIONAL.**
+
+I want a platform that trains me to become a world-class DM Setter, High Ticket Closer and professional international sales communicator.
+
+Build it with the quality of a serious premium AI product.
