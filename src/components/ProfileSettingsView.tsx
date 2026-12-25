@@ -102,7 +102,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     const next = { ...settings, [key]: value };
     onSaveSettings(next);
-    void updateUserProfile({ settings: { [key]: value } });
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 1800);
   };

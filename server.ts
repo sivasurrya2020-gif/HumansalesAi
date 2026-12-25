@@ -60,6 +60,12 @@ async function verifyFirebaseBearerToken(token?: string | null): Promise<{
 
 const app = express();
 app.set('trust proxy', 1);
+app.use((_req, res, next) => {
+  // Recommended policy for apps using Firebase Auth signInWithPopup: keeps
+  // cross-origin opener protection while allowing OAuth popups opened here.
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
 app.use(express.json({
   limit: '4mb',
   verify: (req: any, _res, buf) => {

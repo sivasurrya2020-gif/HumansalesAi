@@ -156,66 +156,130 @@ function buildDefaultProfile(uid: string, fullName: string, photoUrl = ''): User
   };
 }
 
-async function ensureUserDocs(
+const inFlightUserDocSync = new Map<string, Promise<{ profile: UserProfileDoc; email: string }>>();
+let pendingSignupDisplayName: string | null = null;
+
+function mergeProfileWithDefaults(uid: string, raw: Partial<UserProfileDoc>): UserProfileDoc {
+  const defaults = buildDefaultProfile(uid, raw.fullName || 'Sales Professional', raw.photoUrl || '');
+  return {
+    ...defaults,
+    ...raw,
+    ownerId: uid,
+    dailyGoals: raw.dailyGoals ?? defaults.dailyGoals,
+    voiceSettings: raw.voiceSettings ?? defaults.voiceSettings,
+  };
+}
+
+async function runEnsureUserDocs(
   firebaseUser: User,
   overrideName?: string
 ): Promise<{ profile: UserProfileDoc; email: string }> {
   const uid = firebaseUser.uid;
+  if (!auth.currentUser || auth.currentUser.uid !== uid) {
+    throw new Error('Authenticated user mismatch. Please sign in again.');
+  }
+
   const userPath = `users/${uid}`;
   const privatePath = `users/${uid}/private/account`;
   const userRef = doc(db, 'users', uid);
   const privateRef = doc(db, 'users', uid, 'private', 'account');
 
-  let profileData: UserProfileDoc;
+  let snapExists = false;
+  let existingData: Partial<UserProfileDoc> | null = null;
   try {
     const snap = await getDoc(userRef);
-    if (snap.exists()) {
-      profileData = snap.data() as UserProfileDoc;
-    } else {
-      const defaults = buildDefaultProfile(
-        uid,
-        overrideName || firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Sales Professional',
-        firebaseUser.photoURL || ''
-      );
+    snapExists = snap.exists();
+    if (snapExists) {
+      existingData = snap.data() as Partial<UserProfileDoc>;
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, userPath);
+  }
+
+  let profileData: UserProfileDoc;
+  if (snapExists && existingData) {
+    profileData = mergeProfileWithDefaults(uid, existingData);
+  } else {
+    const resolvedName =
+      overrideName ||
+      pendingSignupDisplayName ||
+      firebaseUser.displayName ||
+      firebaseUser.email?.split('@')[0] ||
+      'Sales Professional';
+    const defaults = buildDefaultProfile(uid, resolvedName, firebaseUser.photoURL || '');
+    try {
       await setDoc(userRef, {
         ...defaults,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       profileData = defaults;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, userPath);
     }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, userPath);
   }
 
-  let storedEmail = firebaseUser.email || '';
+  const cleanAuthEmail = (firebaseUser.email || '').trim().slice(0, 254);
+  let storedEmail = cleanAuthEmail;
+  let privateExists = false;
+  let existingPrivateEmail = '';
   try {
     const pSnap = await getDoc(privateRef);
-    if (!pSnap.exists() && firebaseUser.email) {
+    privateExists = pSnap.exists();
+    if (privateExists) {
+      existingPrivateEmail = String(pSnap.data()?.email || '').trim();
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, privatePath);
+  }
+
+  if (!privateExists && cleanAuthEmail) {
+    try {
       await setDoc(privateRef, {
         ownerId: uid,
-        email: firebaseUser.email.slice(0, 254),
+        email: cleanAuthEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      storedEmail = firebaseUser.email;
-    } else if (pSnap.exists()) {
-      const pData = pSnap.data();
-      storedEmail = String(pData?.email || firebaseUser.email || '');
-      // Keep private account email in sync after user verifies a new email
-      if (firebaseUser.email && storedEmail !== firebaseUser.email) {
+      storedEmail = cleanAuthEmail;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, privatePath);
+    }
+  } else if (privateExists) {
+    storedEmail = existingPrivateEmail || cleanAuthEmail;
+    // Keep private account email in sync after user verifies a new email
+    if (cleanAuthEmail && existingPrivateEmail !== cleanAuthEmail) {
+      try {
         await updateDoc(privateRef, {
-          email: firebaseUser.email.slice(0, 254),
+          email: cleanAuthEmail,
           updatedAt: serverTimestamp(),
         });
-        storedEmail = firebaseUser.email;
+        storedEmail = cleanAuthEmail;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, privatePath);
       }
     }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, privatePath);
   }
 
   return { profile: profileData, email: storedEmail };
+}
+
+function ensureUserDocs(
+  firebaseUser: User,
+  overrideName?: string
+): Promise<{ profile: UserProfileDoc; email: string }> {
+  const uid = firebaseUser.uid;
+  const existingPromise = inFlightUserDocSync.get(uid);
+  if (existingPromise) {
+    return existingPromise;
+  }
+  const promise = runEnsureUserDocs(firebaseUser, overrideName).finally(() => {
+    if (inFlightUserDocSync.get(uid) === promise) {
+      inFlightUserDocSync.delete(uid);
+    }
+  });
+  inFlightUserDocSync.set(uid, promise);
+  return promise;
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -274,9 +338,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthBusy(true);
       setSessionNotice(null);
       try {
+        const trimmedName = fullName.trim().slice(0, 120);
+        pendingSignupDisplayName = trimmedName || null;
         await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-        const trimmedName = fullName.trim().slice(0, 120);
         await updateProfile(cred.user, { displayName: trimmedName });
         const { profile: created, email: storedEmail } = await ensureUserDocs(cred.user, trimmedName);
         setUser(cred.user);
@@ -296,6 +361,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (f.emailPasswordDisabled) setEmailPasswordNotice(true);
         return { ok: false, error: f.message };
       } finally {
+        pendingSignupDisplayName = null;
         busyRef.current = false;
         setAuthBusy(false);
       }
@@ -472,6 +538,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProfile((prev) => (prev ? { ...prev, ...localUpdates } : prev));
         return { ok: true };
       } catch (err) {
+        console.error('Firestore Error:', {
+          operationType: OperationType.UPDATE,
+          path: `users/${uid}`,
+          userId: auth.currentUser?.uid,
+          error: err instanceof Error ? err.message : String(err),
+        });
         return { ok: false, error: err instanceof Error ? err.message : 'Could not update profile.' };
       }
     },

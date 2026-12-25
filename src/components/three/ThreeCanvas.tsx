@@ -125,7 +125,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     let timeoutId = 0;
     let renderBusy = false;
     let renderDirty = false;
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer();
+    timer.connect(document);
 
     const clearScheduled = () => {
       if (rafId) {
@@ -145,12 +146,13 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         return;
       }
       renderBusy = true;
-      rafId = requestAnimationFrame(() => {
+      rafId = requestAnimationFrame((timestamp) => {
         rafId = 0;
         if (disposed) return;
         renderDirty = false;
-        const delta = Math.min(clock.getDelta(), 0.05);
-        controllerRef.current?.update?.(delta, clock.getElapsedTime(), _pointer);
+        timer.update(timestamp);
+        const delta = Math.min(timer.getDelta(), 0.05);
+        controllerRef.current?.update?.(delta, timer.getElapsed(), _pointer);
         renderer.render(scene, camera);
         const done = () => {
           renderBusy = false;
@@ -226,7 +228,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
               isVisible = nextVisible;
               if (!continuous || reduced) return;
               if (isVisible) {
-                clock.getDelta();
+                timer.reset();
                 startLoop();
               } else {
                 clearScheduled();
@@ -239,16 +241,17 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
 
     const startLoop = () => {
       if (disposed || rafId || timeoutId || !isVisible) return;
-      const tick = () => {
+      const tick = (timestamp?: number) => {
         if (disposed || !isVisible) {
           rafId = 0;
           return;
         }
-        const delta = Math.min(clock.getDelta(), 0.05);
-        controllerRef.current?.update?.(delta, clock.getElapsedTime(), _pointer);
+        timer.update(timestamp);
+        const delta = Math.min(timer.getDelta(), 0.05);
+        controllerRef.current?.update?.(delta, timer.getElapsed(), _pointer);
         renderer.render(scene, camera);
         if (software) {
-          afterSoftwareDraw(renderer, tick, (id) => {
+          afterSoftwareDraw(renderer, () => tick(), (id) => {
             timeoutId = id;
           });
         } else {
@@ -268,6 +271,7 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     return () => {
       disposed = true;
       clearScheduled();
+      timer.dispose();
       resizeObserver.disconnect();
       visibilityObserver?.disconnect();
       if (interactivePointer) {
