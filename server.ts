@@ -4059,6 +4059,17 @@ wss.on('connection', (clientWs: WebSocket) => {
   let closed = false;
   let activeVoiceName = '';
   let initializing = false;
+  let isAlive = true;
+  let sessionGeneration = 0;
+  let resumptionHandle: string | null = null;
+  let serverResumeAttempts = 0;
+  let serverResuming = false;
+  let storedConfig: {
+    requestedVoice: string;
+    systemInstruction: string;
+    accentKey: string;
+    gender: string;
+  } | null = null;
   const connId = Math.random().toString(36).slice(2, 8);
 
   console.log(`[Live WS ${connId}] Client connected`);
@@ -4069,18 +4080,52 @@ wss.on('connection', (clientWs: WebSocket) => {
     }
   };
 
-  const cleanup = (reason?: string) => {
-    if (closed) return;
-    closed = true;
-    console.log(`[Live WS ${connId}] Cleanup (${reason || 'closed'})`);
-    if (liveSession) {
+  // Protocol-level heartbeat so proxies/Cloud Run do not drop idle live calls
+  clientWs.on('pong', () => {
+    isAlive = true;
+  });
+  const heartbeatInterval = setInterval(() => {
+    if (closed || clientWs.readyState !== WebSocket.OPEN) {
+      clearInterval(heartbeatInterval);
+      return;
+    }
+    if (!isAlive) {
+      console.warn(`[Live WS ${connId}] Heartbeat timeout — closing stale client socket`);
+      cleanup('heartbeat timeout');
       try {
-        liveSession.close();
+        clientWs.terminate();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    isAlive = false;
+    try {
+      clientWs.ping();
+    } catch {
+      // ignore ping errors
+    }
+  }, 20_000);
+
+  const closeCurrentLiveSession = () => {
+    sessionGeneration += 1;
+    const prev = liveSession;
+    liveSession = null;
+    if (prev) {
+      try {
+        prev.close();
       } catch {
         // ignore close errors
       }
-      liveSession = null;
     }
+  };
+
+  const cleanup = (reason?: string) => {
+    if (closed) return;
+    closed = true;
+    clearInterval(heartbeatInterval);
+    console.log(`[Live WS ${connId}] Cleanup (${reason || 'closed'})`);
+    closeCurrentLiveSession();
   };
 
   clientWs.on('close', (code) => cleanup(`client close ${code}`));
@@ -4089,11 +4134,58 @@ wss.on('connection', (clientWs: WebSocket) => {
     cleanup('client error');
   });
 
+  const attemptServerResume = async (reasonLabel: string) => {
+    if (closed || serverResuming || !storedConfig || !resumptionHandle) return false;
+    if (serverResumeAttempts >= 3) {
+      console.warn(`[Live WS ${connId}] Max server session resumptions reached`);
+      return false;
+    }
+    serverResuming = true;
+    serverResumeAttempts += 1;
+    const handleToUse = resumptionHandle;
+    safeSend({
+      type: 'reconnecting',
+      attempt: serverResumeAttempts,
+      reason: reasonLabel,
+    });
+    try {
+      closeCurrentLiveSession();
+      const resumed = await connectWithVoice(
+        storedConfig.requestedVoice,
+        storedConfig.systemInstruction,
+        storedConfig.accentKey,
+        storedConfig.gender,
+        handleToUse
+      );
+      if (!resumed || closed) return false;
+      liveSession = resumed;
+      console.log(`[Live WS ${connId}] Resumed Gemini Live session via handle (attempt=${serverResumeAttempts}, reason=${reasonLabel})`);
+      safeSend({
+        type: 'resumed',
+        voiceName: activeVoiceName,
+        accent: storedConfig.accentKey,
+        attempt: serverResumeAttempts,
+      });
+      return true;
+    } catch (err) {
+      console.warn(
+        `[Live WS ${connId}] Session handle resume failed:`,
+        err instanceof Error ? err.message.slice(0, 180) : err
+      );
+      // Clear expired/invalid handle so client can fall back to history-based reconnect
+      resumptionHandle = null;
+      return false;
+    } finally {
+      serverResuming = false;
+    }
+  };
+
   const connectWithVoice = async (
     requestedVoice: string,
     systemInstruction: string,
     accent: string,
-    gender: string
+    gender: string,
+    resumeHandle?: string | null
   ) => {
     const defaultFallback =
       gender === 'female'
@@ -4109,6 +4201,7 @@ wss.on('connection', (clientWs: WebSocket) => {
 
     for (const voiceName of candidates) {
       if (closed) return null;
+      const myGen = ++sessionGeneration;
       try {
         const session = await liveAi.live.connect({
           model: GEMINI_LIVE_MODEL,
@@ -4116,6 +4209,8 @@ wss.on('connection', (clientWs: WebSocket) => {
             responseModalities: [Modality.AUDIO],
             inputAudioTranscription: {},
             outputAudioTranscription: {},
+            contextWindowCompression: { slidingWindow: {} },
+            sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
             speechConfig: {
               voiceConfig: {
                 prebuiltVoiceConfig: {
@@ -4127,9 +4222,32 @@ wss.on('connection', (clientWs: WebSocket) => {
           },
           callbacks: {
             onmessage: (message: LiveServerMessage) => {
-              if (closed) return;
-              const content = message.serverContent;
+              if (closed || myGen !== sessionGeneration) return;
 
+              if (message.sessionResumptionUpdate) {
+                const upd = message.sessionResumptionUpdate;
+                if (upd.resumable && upd.newHandle) {
+                  resumptionHandle = upd.newHandle;
+                }
+              }
+
+              if (message.goAway) {
+                const timeLeft = message.goAway.timeLeft || 'soon';
+                console.log(`[Live WS ${connId}] Gemini Live goAway received (timeLeft=${timeLeft})`);
+                safeSend({ type: 'goAway', timeLeft });
+                if (resumptionHandle && !serverResuming) {
+                  void attemptServerResume('Session rotating before timeout').then((ok) => {
+                    if (!ok && !closed) {
+                      safeSend({ type: 'closed', code: 1012, reason: 'Session rotating — reconnecting', canReconnect: true });
+                    }
+                  });
+                } else if (!serverResuming && !closed) {
+                  safeSend({ type: 'closed', code: 1012, reason: 'Session rotating — reconnecting', canReconnect: true });
+                }
+                return;
+              }
+
+              const content = message.serverContent;
               if (content?.inputTranscription?.text) {
                 safeSend({ type: 'inputTranscript', text: content.inputTranscription.text });
               }
@@ -4145,11 +4263,16 @@ wss.on('connection', (clientWs: WebSocket) => {
                 safeSend({ type: 'interrupted' });
               }
               if (content?.turnComplete) {
-                safeSend({ type: 'turnComplete' });
+                // Reset resume counter after a healthy completed turn
+                serverResumeAttempts = 0;
+                safeSend({
+                  type: 'turnComplete',
+                  reason: content.turnCompleteReason || undefined,
+                });
               }
             },
             onerror: (err: any) => {
-              if (closed) return;
+              if (closed || myGen !== sessionGeneration) return;
               const rawErr = err?.error || err;
               console.warn(
                 `[Live WS ${connId}] Gemini Live error:`,
@@ -4161,13 +4284,35 @@ wss.on('connection', (clientWs: WebSocket) => {
             onclose: (ev: any) => {
               const code = ev?.code;
               const reason = ev?.reason || '';
-              console.log(`[Live WS ${connId}] Gemini Live session closed (code=${code}, reason=${reason})`);
-              if (!closed) {
-                safeSend({ type: 'closed', code, reason });
+              if (myGen !== sessionGeneration) {
+                console.log(`[Live WS ${connId}] Stale Gemini session closed (code=${code})`);
+                return;
               }
+              console.log(`[Live WS ${connId}] Gemini Live session closed (code=${code}, reason=${reason})`);
+              liveSession = null;
+              if (closed) return;
+
+              // Try seamless handle-based resumption before handing off to client reconnect
+              if (code !== 1000 && resumptionHandle && !serverResuming) {
+                void attemptServerResume('Recovering live session').then((ok) => {
+                  if (!ok && !closed) {
+                    safeSend({ type: 'closed', code, reason, canReconnect: true });
+                  }
+                });
+                return;
+              }
+              safeSend({ type: 'closed', code, reason, canReconnect: true });
             },
           },
         });
+        if (closed || myGen !== sessionGeneration) {
+          try {
+            session.close();
+          } catch {
+            // ignore
+          }
+          return null;
+        }
         activeVoiceName = voiceName;
         return session;
       } catch (err) {
@@ -4182,6 +4327,7 @@ wss.on('connection', (clientWs: WebSocket) => {
   };
 
   clientWs.on('message', async (rawData) => {
+    isAlive = true;
     let msg: any;
     try {
       msg = JSON.parse(rawData.toString());
@@ -4246,14 +4392,34 @@ wss.on('connection', (clientWs: WebSocket) => {
 
         const reconnectHistory = Array.isArray(cfg.conversationHistory)
           ? cfg.conversationHistory
-              .slice(-18)
-              .map((m: { sender: string; text: string }) => `${m.sender === 'user' ? 'SALESPERSON' : prospect.fullName || 'YOU'}: ${m.text}`)
+              .slice(-24)
+              .map((m: { sender: string; text: string }) => `${m.sender === 'user' ? 'SALESPERSON' : prospect.fullName || 'YOU'}: ${String(m.text || '').slice(0, 600)}`)
               .join('\n')
           : '';
 
-        const memoryBlock = reconnectHistory
-          ? `\n\n### PREVIOUS CALL MEMORY (CALL JUST RECONNECTED — CONTINUE SEAMLESSLY WITHOUT RE-INTRODUCING YOURSELF)\n${reconnectHistory}`
-          : '';
+        const pm = cfg.prospectMemory && typeof cfg.prospectMemory === 'object' ? cfg.prospectMemory : null;
+        const pmLines: string[] = [];
+        if (pm) {
+          const addArr = (label: string, arr: unknown) => {
+            if (Array.isArray(arr) && arr.length > 0) {
+              pmLines.push(`- ${label}: ${arr.slice(-10).map((v) => String(v || '').slice(0, 180)).join(' | ')}`);
+            }
+          };
+          addArr('Goals already discussed', pm.goals);
+          addArr('Problems/concerns already raised', pm.concerns);
+          addArr('Objections already raised', pm.objections);
+          addArr('Timelines mentioned', pm.timelines);
+          addArr('Questions already asked', pm.questions);
+          addArr('Earlier commitments/promises', pm.promises);
+          addArr('Previous statements', pm.previousStatements);
+        }
+
+        const memoryBlock =
+          reconnectHistory || pmLines.length > 0
+            ? `\n\n### PREVIOUS CALL MEMORY (CALL JUST RECONNECTED — DO NOT INVENT FACTS OR RE-INTRODUCE YOURSELF)${
+                pmLines.length > 0 ? `\nKey facts tracked so far:\n${pmLines.join('\n')}` : ''
+              }${reconnectHistory ? `\nRecent transcript:\n${reconnectHistory}` : ''}`
+            : '';
 
         const systemInstruction = isEnglishTutor
           ? `You are a warm, patient ${accentInfo} speaking partner helping a beginner sales professional practise natural spoken English.
@@ -4289,13 +4455,17 @@ wss.on('connection', (clientWs: WebSocket) => {
 - If they sound scripted, defensive, or pushy, pull back and become more skeptical or firm. If they genuinely listen and stay calm, open up gradually.
 - Never automatically agree to buy. Only agree to move forward if trust is genuinely earned, your core concern is resolved honestly, and they ask clearly for the decision.${financeRule}${drillContext}${memoryBlock}`;
 
-        liveSession = await connectWithVoice(requestedVoice, systemInstruction, accentKey, gender);
+        storedConfig = { requestedVoice, systemInstruction, accentKey, gender };
+        resumptionHandle = null;
+        serverResumeAttempts = 0;
+
+        liveSession = await connectWithVoice(requestedVoice, systemInstruction, accentKey, gender, null);
         if (!liveSession || closed) return;
 
         console.log(`[Live WS ${connId}] Connected to ${GEMINI_LIVE_MODEL} (voice=${activeVoiceName}, accent=${accentKey}, focus=${cfg.drillFocus || 'full_call'}, reconnect=${Boolean(reconnectHistory)})`);
         safeSend({ type: 'ready', voiceName: activeVoiceName, accent: accentKey });
 
-        if (!reconnectHistory) {
+        if (!reconnectHistory && pmLines.length === 0) {
           const starterPrompt = isEnglishTutor
             ? `Greet the learner warmly in 1 short sentence and ask ONE simple opening question about "${cfg.scenario || 'sales introductions'}".`
             : isObjectionDrill
@@ -4328,20 +4498,26 @@ wss.on('connection', (clientWs: WebSocket) => {
       return;
     }
 
-    if (!liveSession || closed) return;
+    if (!liveSession || closed || serverResuming) return;
 
     try {
       if (msg.type === 'audio' && typeof msg.data === 'string' && msg.data.length > 0 && msg.data.length < 250_000) {
         liveSession.sendRealtimeInput({
           audio: { data: msg.data, mimeType: 'audio/pcm;rate=16000' },
         });
+      } else if (msg.type === 'audioStreamEnd') {
+        liveSession.sendRealtimeInput({ audioStreamEnd: true });
       } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
         liveSession.sendRealtimeInput({ text: msg.text.trim().slice(0, 1500) });
       }
     } catch (err) {
       const formatted = formatGeminiError(err);
       console.warn(`[Live WS ${connId}] Send error:`, formatted.message);
-      safeSend({ type: 'error', message: formatted.message });
+      if (resumptionHandle && !serverResuming) {
+        void attemptServerResume('Send error recovery');
+      } else {
+        safeSend({ type: 'error', message: formatted.message });
+      }
     }
   });
 });

@@ -597,7 +597,8 @@ export const SalesIntelligenceCore: React.FC<SalesIntelligenceCoreProps> = ({
 
           // Traveling deal pulses along pipeline curve
           for (let i = 0; i < packetCount; i++) {
-            const t = (elapsed * 0.14 + i / packetCount) % 1;
+            const rawT = (elapsed * 0.14 + i / packetCount) % 1;
+            const t = Number.isFinite(rawT) ? (rawT < 0 ? rawT + 1 : rawT) : 0;
             pipelineCurve.getPointAt(t, _tmpVec);
             _dummy.position.set(_tmpVec.x, _tmpVec.y + 0.055, _tmpVec.z);
             const pulse = 0.75 + Math.sin(t * Math.PI) * 0.45;

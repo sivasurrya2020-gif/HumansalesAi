@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Award,
   Brain,
@@ -55,7 +56,7 @@ interface VideoCallStudioViewProps {
 }
 
 type InspectorTab = 'transcript' | 'profile' | 'notes' | 'coach';
-type LiveStatus = 'connecting' | 'connected' | 'error' | 'disconnected';
+type LiveStatus = 'connecting' | 'connected' | 'reconnecting' | 'error' | 'disconnected';
 
 const CORE_SCENARIO_IDS = [
   'vs-appointment',
@@ -173,14 +174,29 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
   const [reviewLoading, setReviewLoading] = useState(false);
   const [review, setReview] = useState<StudioCallReview | null>(null);
 
-  // Mutable refs for real-time audio/WS callbacks (zero stale closures)
+  // Live Call Diagnostics state (strictly real session metrics)
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [diagMicState, setDiagMicState] = useState<'idle' | 'live' | 'muted' | 'interrupted' | 'unavailable'>('idle');
+  const [diagInputState, setDiagInputState] = useState<'closed' | 'running' | 'suspended' | 'error'>('closed');
+  const [diagPlaybackState, setDiagPlaybackState] = useState<'closed' | 'running' | 'suspended' | 'blocked'>('closed');
+  const [diagAiState, setDiagAiState] = useState<'idle' | 'listening' | 'waiting' | 'speaking' | 'error'>('idle');
+  const [diagChunksSent, setDiagChunksSent] = useState(0);
+  const [diagChunksPlayed, setDiagChunksPlayed] = useState(0);
+  const [diagLastResponseAt, setDiagLastResponseAt] = useState<string>('—');
+  const [diagReconnectAttempts, setDiagReconnectAttempts] = useState(0);
+  const [diagServerResumes, setDiagServerResumes] = useState(0);
+  const [diagQueuedSources, setDiagQueuedSources] = useState(0);
+
+  // Mutable refs for real-time audio/WS callbacks (zero stale closures & zero GC leaks)
   const runTokenRef = useRef(0);
   const wsRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const camStreamRef = useRef<MediaStream | null>(null);
   const videoElemRef = useRef<HTMLVideoElement | null>(null);
   const inputCtxRef = useRef<AudioContext | null>(null);
+  const micSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const micSinkGainRef = useRef<GainNode | null>(null);
   const outputCtxRef = useRef<AudioContext | null>(null);
   const outputGainRef = useRef<GainNode | null>(null);
   const outputAnalyserRef = useRef<AnalyserNode | null>(null);
@@ -190,17 +206,29 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
   const speakerOnRef = useRef(true);
   const aiSpeakingHoldRef = useRef<number | null>(null);
   const userSpeakingHoldRef = useRef<number | null>(null);
+  const playbackFallbackTimerRef = useRef<number | null>(null);
+  const responseWatchdogRef = useRef<number | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const autoReconnectAttemptsRef = useRef(0);
+  const serverResumesRef = useRef(0);
   const intentionalCloseRef = useRef(false);
+  const liveStatusRef = useRef<LiveStatus>('connecting');
+  const awaitingAiResponseRef = useRef(false);
+  const chunksSentRef = useRef(0);
+  const chunksPlayedRef = useRef(0);
+  const diagUiTickRef = useRef(0);
 
   const inputBufferRef = useRef('');
   const outputBufferRef = useRef('');
   const turnsRef = useRef<StudioTranscriptTurn[]>([]);
+  const memoryRef = useRef<ProspectMemoryState>(createEmptyMemory());
   const startTimeRef = useRef(0);
   const elapsedRef = useRef(0);
   const emotionRef = useRef<StudioEmotion>('Curiosity');
   const trustRef = useRef(55);
   const lastCoachTurnCountRef = useRef(0);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const openLiveSocketRef = useRef<(isReconnect: boolean) => void>(() => {});
 
   const scenario = useMemo(
     () => coreScenarios.find((s) => s.id === scenarioId) || coreScenarios[0],
@@ -214,6 +242,10 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
   useEffect(() => {
     micMutedRef.current = micMuted;
   }, [micMuted]);
+
+  useEffect(() => {
+    liveStatusRef.current = liveStatus;
+  }, [liveStatus]);
 
   useEffect(() => {
     speakerOnRef.current = speakerOn;
@@ -230,6 +262,10 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
     turnsRef.current = turns;
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [turns, liveUserCaption, liveProspectCaption]);
+
+  useEffect(() => {
+    memoryRef.current = memory;
+  }, [memory]);
 
   useEffect(() => {
     emotionRef.current = emotion;
@@ -250,30 +286,112 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
     }
   }, [camActive, phase]);
 
-  // Call duration timer
+  // Call duration timer (runs while call phase is active & not closed)
   useEffect(() => {
-    if (phase !== 'call' || liveStatus !== 'connected') return;
+    if (phase !== 'call' || (liveStatus !== 'connected' && liveStatus !== 'reconnecting')) return;
     const id = window.setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - startTimeRef.current) / 1000));
+      if (startTimeRef.current > 0) {
+        setElapsedSec(Math.floor((Date.now() - startTimeRef.current) / 1000));
+      }
+      // Keep diagnostics counters lightly synced without per-chunk React re-renders
+      setDiagChunksSent(chunksSentRef.current);
+      setDiagChunksPlayed(chunksPlayedRef.current);
+      setDiagQueuedSources(activeSourcesRef.current.size);
+      if (inputCtxRef.current) {
+        setDiagInputState(inputCtxRef.current.state as 'running' | 'suspended' | 'closed');
+      }
+      if (outputCtxRef.current) {
+        setDiagPlaybackState(outputCtxRef.current.state as 'running' | 'suspended' | 'closed');
+      }
     }, 1000);
     return () => window.clearInterval(id);
   }, [phase, liveStatus]);
 
+  // Resume suspended AudioContexts when user switches back to this browser tab
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (phase !== 'call' || intentionalCloseRef.current) return;
+      if (inputCtxRef.current && inputCtxRef.current.state === 'suspended') {
+        inputCtxRef.current
+          .resume()
+          .then(() => setDiagInputState('running'))
+          .catch(() => setDiagInputState('suspended'));
+      }
+      if (outputCtxRef.current && outputCtxRef.current.state === 'suspended') {
+        outputCtxRef.current
+          .resume()
+          .then(() => {
+            setAudioBlocked(false);
+            setDiagPlaybackState('running');
+          })
+          .catch(() => {
+            setAudioBlocked(true);
+            setDiagPlaybackState('blocked');
+          });
+      }
+      // Clear stale speaking state if queued buffers elapsed while tab was hidden
+      if (
+        outputCtxRef.current &&
+        activeSourcesRef.current.size > 0 &&
+        outputCtxRef.current.currentTime > nextStartTimeRef.current + 0.5
+      ) {
+        activeSourcesRef.current.clear();
+        setDiagQueuedSources(0);
+        setActivity((prev) => (prev === 'speaking' ? 'idle' : prev));
+        setDiagAiState((prev) => (prev === 'speaking' ? 'idle' : prev));
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [phase]);
+
+  const clearResponseWatchdog = useCallback(() => {
+    awaitingAiResponseRef.current = false;
+    if (responseWatchdogRef.current) {
+      window.clearTimeout(responseWatchdogRef.current);
+      responseWatchdogRef.current = null;
+    }
+  }, []);
+
+  const armResponseWatchdog = useCallback(() => {
+    if (responseWatchdogRef.current) {
+      window.clearTimeout(responseWatchdogRef.current);
+    }
+    awaitingAiResponseRef.current = true;
+    setDiagAiState((prev) => (prev === 'speaking' ? prev : 'waiting'));
+    responseWatchdogRef.current = window.setTimeout(() => {
+      if (!awaitingAiResponseRef.current || intentionalCloseRef.current) return;
+      if (liveStatusRef.current === 'connected') {
+        setStatusNote('Waiting for AI response — speak clearly or click Reconnect if silent.');
+        setDiagAiState('waiting');
+      }
+    }, 18_000);
+  }, []);
+
   const stopAllPlayback = useCallback(() => {
+    if (playbackFallbackTimerRef.current) {
+      window.clearTimeout(playbackFallbackTimerRef.current);
+      playbackFallbackTimerRef.current = null;
+    }
     activeSourcesRef.current.forEach((src) => {
       try {
+        src.onended = null;
         src.stop();
+        src.disconnect();
       } catch {
         // ignore already stopped sources
       }
     });
     activeSourcesRef.current.clear();
+    setDiagQueuedSources(0);
     if (outputCtxRef.current) {
       nextStartTimeRef.current = outputCtxRef.current.currentTime;
     } else {
       nextStartTimeRef.current = 0;
     }
     setActivity((prev) => (prev === 'speaking' ? 'idle' : prev));
+    setDiagAiState((prev) => (prev === 'speaking' ? 'idle' : prev));
   }, []);
 
   const stopCameraTracks = useCallback(() => {
@@ -287,7 +405,31 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
     setCamActive(false);
   }, []);
 
+  const closeSocketOnly = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    const ws = wsRef.current;
+    wsRef.current = null;
+    if (ws) {
+      try {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'close' }));
+        }
+        ws.close();
+      } catch {
+        // ignore close errors
+      }
+    }
+  }, []);
+
   const teardownCall = useCallback(() => {
+    clearResponseWatchdog();
     stopAllPlayback();
     if (aiSpeakingHoldRef.current) {
       window.clearTimeout(aiSpeakingHoldRef.current);
@@ -298,18 +440,7 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
       userSpeakingHoldRef.current = null;
     }
 
-    const ws = wsRef.current;
-    wsRef.current = null;
-    if (ws) {
-      try {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'close' }));
-        }
-        ws.close();
-      } catch {
-        // ignore close errors
-      }
-    }
+    closeSocketOnly();
 
     if (processorRef.current) {
       try {
@@ -320,26 +451,53 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
       }
       processorRef.current = null;
     }
+    if (micSourceRef.current) {
+      try {
+        micSourceRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      micSourceRef.current = null;
+    }
+    if (micSinkGainRef.current) {
+      try {
+        micSinkGainRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      micSinkGainRef.current = null;
+    }
 
     if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => t.stop());
+      micStreamRef.current.getTracks().forEach((t) => {
+        t.onended = null;
+        t.onmute = null;
+        t.onunmute = null;
+        t.stop();
+      });
       micStreamRef.current = null;
     }
     setMicAvailable(false);
+    setDiagMicState('idle');
 
     stopCameraTracks();
 
     if (inputCtxRef.current) {
+      inputCtxRef.current.onstatechange = null;
       inputCtxRef.current.close().catch(() => {});
       inputCtxRef.current = null;
     }
+    setDiagInputState('closed');
+
     if (outputCtxRef.current) {
+      outputCtxRef.current.onstatechange = null;
       outputCtxRef.current.close().catch(() => {});
       outputCtxRef.current = null;
     }
+    setDiagPlaybackState('closed');
     outputGainRef.current = null;
     outputAnalyserRef.current = null;
-  }, [stopAllPlayback, stopCameraTracks]);
+  }, [clearResponseWatchdog, closeSocketOnly, stopAllPlayback, stopCameraTracks]);
 
   // Guaranteed cleanup on unmount
   useEffect(() => {
@@ -350,54 +508,95 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
     };
   }, [teardownCall]);
 
-  const scheduleAudioChunk = useCallback((base64Pcm24k: string) => {
-    const ctx = outputCtxRef.current;
-    const gain = outputGainRef.current;
-    if (!ctx || !gain) return;
+  const scheduleAudioChunk = useCallback(
+    (base64Pcm24k: string) => {
+      const ctx = outputCtxRef.current;
+      const gain = outputGainRef.current;
+      if (!ctx || !gain) return;
 
-    if (ctx.state === 'suspended') {
-      ctx
-        .resume()
-        .then(() => setAudioBlocked(false))
-        .catch(() => setAudioBlocked(true));
-    }
+      clearResponseWatchdog();
+      setDiagLastResponseAt(new Date().toLocaleTimeString());
 
-    try {
-      const float32 = pcm24Base64ToFloat32(base64Pcm24k);
-      if (float32.length === 0) return;
-      const buffer = ctx.createBuffer(1, float32.length, 24000);
-      buffer.copyToChannel(float32, 0);
-
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(gain);
-
-      const startAt = Math.max(ctx.currentTime + 0.02, nextStartTimeRef.current);
-      nextStartTimeRef.current = startAt + buffer.duration;
-
-      activeSourcesRef.current.add(source);
-      setActivity('speaking');
-      if (aiSpeakingHoldRef.current) {
-        window.clearTimeout(aiSpeakingHoldRef.current);
-        aiSpeakingHoldRef.current = null;
+      if (ctx.state === 'suspended') {
+        ctx
+          .resume()
+          .then(() => {
+            setAudioBlocked(false);
+            setDiagPlaybackState('running');
+          })
+          .catch(() => {
+            setAudioBlocked(true);
+            setDiagPlaybackState('blocked');
+          });
       }
 
-      source.onended = () => {
-        activeSourcesRef.current.delete(source);
-        if (activeSourcesRef.current.size === 0) {
-          aiSpeakingHoldRef.current = window.setTimeout(() => {
-            if (activeSourcesRef.current.size === 0) {
-              setActivity((prev) => (prev === 'speaking' ? 'idle' : prev));
-            }
-          }, 220);
-        }
-      };
+      try {
+        const float32 = pcm24Base64ToFloat32(base64Pcm24k);
+        if (float32.length === 0) return;
+        const buffer = ctx.createBuffer(1, float32.length, 24000);
+        buffer.copyToChannel(float32, 0);
 
-      source.start(startAt);
-    } catch {
-      // Ignore individual malformed chunk without dropping call
-    }
-  }, []);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(gain);
+
+        // Guard against clock drift so playback queue can never stay stuck far ahead or behind
+        const now = ctx.currentTime;
+        if (nextStartTimeRef.current < now - 0.1 || nextStartTimeRef.current > now + 15) {
+          nextStartTimeRef.current = now + 0.02;
+        }
+        const startAt = Math.max(now + 0.02, nextStartTimeRef.current);
+        nextStartTimeRef.current = startAt + buffer.duration;
+
+        activeSourcesRef.current.add(source);
+        chunksPlayedRef.current += 1;
+        setActivity('speaking');
+        setDiagAiState('speaking');
+        if (aiSpeakingHoldRef.current) {
+          window.clearTimeout(aiSpeakingHoldRef.current);
+          aiSpeakingHoldRef.current = null;
+        }
+
+        // Safety timer in case onended is suppressed while browser tab is backgrounded
+        if (playbackFallbackTimerRef.current) {
+          window.clearTimeout(playbackFallbackTimerRef.current);
+        }
+        const remainingMs = Math.max(400, (nextStartTimeRef.current - now) * 1000 + 600);
+        playbackFallbackTimerRef.current = window.setTimeout(() => {
+          if (outputCtxRef.current && outputCtxRef.current.currentTime >= nextStartTimeRef.current - 0.05) {
+            activeSourcesRef.current.clear();
+            setDiagQueuedSources(0);
+            setActivity((prev) => (prev === 'speaking' ? 'idle' : prev));
+            setDiagAiState((prev) => (prev === 'speaking' ? 'idle' : prev));
+          }
+        }, remainingMs);
+
+        source.onended = () => {
+          source.onended = null;
+          try {
+            source.disconnect();
+          } catch {
+            // ignore
+          }
+          activeSourcesRef.current.delete(source);
+          if (activeSourcesRef.current.size === 0) {
+            aiSpeakingHoldRef.current = window.setTimeout(() => {
+              if (activeSourcesRef.current.size === 0) {
+                setActivity((prev) => (prev === 'speaking' ? 'idle' : prev));
+                setDiagAiState((prev) => (prev === 'speaking' ? 'idle' : prev));
+                setDiagQueuedSources(0);
+              }
+            }, 220);
+          }
+        };
+
+        source.start(startAt);
+      } catch {
+        // Ignore individual malformed chunk without dropping call
+      }
+    },
+    [clearResponseWatchdog]
+  );
 
   const triggerBackgroundCoach = useCallback(
     (latestTurns: StudioTranscriptTurn[]) => {
@@ -457,13 +656,13 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
         timestampSec: Math.max(0, Math.floor((Date.now() - startTimeRef.current) / 1000)),
         emotion: sender === 'prospect' ? emotionRef.current : undefined,
       };
-      setTurns((prev) => {
-        const next = [...prev, entry];
-        if (sender === 'prospect') {
-          triggerBackgroundCoach(next);
-        }
-        return next;
-      });
+      const next = [...turnsRef.current, entry];
+      turnsRef.current = next;
+      setTurns(next);
+      // Run side-effect outside setState updater to avoid duplicate calls in StrictMode
+      if (sender === 'prospect') {
+        triggerBackgroundCoach(next);
+      }
     },
     [triggerBackgroundCoach]
   );
@@ -496,8 +695,441 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
       setMediaNotice('Microphone is unavailable. Allow microphone permission in browser settings, or type below.');
       return;
     }
-    setMicMuted((m) => !m);
+    setMicMuted((prev) => {
+      const nextMuted = !prev;
+      micMutedRef.current = nextMuted;
+      setDiagMicState(nextMuted ? 'muted' : 'live');
+      if (nextMuted) {
+        // Tell Gemini Live the user stopped speaking so it can respond promptly
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          try {
+            wsRef.current.send(JSON.stringify({ type: 'audioStreamEnd' }));
+          } catch {
+            // ignore
+          }
+        }
+      } else {
+        inputCtxRef.current?.resume().catch(() => {});
+        outputCtxRef.current?.resume().catch(() => {});
+      }
+      return nextMuted;
+    });
   }, [micAvailable]);
+
+  const ensureInputCapture = useCallback(
+    (micStream: MediaStream, myToken: number) => {
+      // Reuse existing live capture pipeline if already running cleanly
+      if (inputCtxRef.current && processorRef.current && inputCtxRef.current.state !== 'closed') {
+        if (inputCtxRef.current.state === 'suspended') {
+          inputCtxRef.current
+            .resume()
+            .then(() => setDiagInputState('running'))
+            .catch(() => setDiagInputState('suspended'));
+        }
+        return;
+      }
+      try {
+        const inCtx = createSafeAudioContext();
+        inputCtxRef.current = inCtx;
+        setDiagInputState(inCtx.state as 'running' | 'suspended' | 'closed');
+        inCtx.onstatechange = () => {
+          setDiagInputState(inCtx.state as 'running' | 'suspended' | 'closed');
+        };
+        if (inCtx.state === 'suspended') {
+          inCtx.resume().catch(() => setDiagInputState('suspended'));
+        }
+
+        const src = inCtx.createMediaStreamSource(micStream);
+        const proc = inCtx.createScriptProcessor(4096, 1, 1);
+        // Zero-gain sink keeps ScriptProcessorNode active without ever causing mic echo
+        const sinkGain = inCtx.createGain();
+        sinkGain.gain.value = 0;
+
+        // Retain strong refs so Chromium/WebKit never garbage-collects audio graph nodes
+        micSourceRef.current = src;
+        processorRef.current = proc;
+        micSinkGainRef.current = sinkGain;
+
+        src.connect(proc);
+        proc.connect(sinkGain);
+        sinkGain.connect(inCtx.destination);
+
+        proc.onaudioprocess = (ev) => {
+          if (myToken !== runTokenRef.current || micMutedRef.current) return;
+          const ws = wsRef.current;
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          if (ws.bufferedAmount > 512_000) return;
+
+          const samples = ev.inputBuffer.getChannelData(0);
+          const rms = computeRmsEnergy(samples);
+          if (rms > 0.022) {
+            setActivity((prev) => (prev === 'speaking' ? prev : 'listening'));
+            setDiagAiState((prev) => (prev === 'speaking' ? prev : 'listening'));
+            if (userSpeakingHoldRef.current) {
+              window.clearTimeout(userSpeakingHoldRef.current);
+            }
+            userSpeakingHoldRef.current = window.setTimeout(() => {
+              setActivity((prev) => (prev === 'listening' ? 'idle' : prev));
+              if (awaitingAiResponseRef.current) {
+                setDiagAiState('waiting');
+              } else {
+                setDiagAiState((prev) => (prev === 'listening' ? 'idle' : prev));
+              }
+            }, 420);
+            if (!awaitingAiResponseRef.current && liveStatusRef.current === 'connected') {
+              armResponseWatchdog();
+            }
+          }
+
+          const down = downsampleTo16k(samples, inCtx.sampleRate);
+          try {
+            ws.send(JSON.stringify({ type: 'audio', data: float32ToPcm16Base64(down) }));
+            chunksSentRef.current += 1;
+            const now = Date.now();
+            if (now - diagUiTickRef.current > 2000) {
+              diagUiTickRef.current = now;
+              setDiagChunksSent(chunksSentRef.current);
+            }
+          } catch {
+            // Socket close/error handler manages reconnection
+          }
+        };
+      } catch {
+        setMicAvailable(false);
+        setDiagMicState('unavailable');
+        setDiagInputState('error');
+        setMediaNotice('Audio capture setup failed in this browser. Type below to send messages.');
+      }
+    },
+    [armResponseWatchdog]
+  );
+
+  const scheduleAutoReconnect = useCallback((reason: string) => {
+    if (intentionalCloseRef.current) return;
+    if (autoReconnectAttemptsRef.current >= 3) {
+      setLiveStatus('disconnected');
+      setStatusNote(`Disconnected after 3 reconnect attempts (${reason}). Click Reconnect to continue from saved memory.`);
+      setDiagAiState('error');
+      return;
+    }
+    if (reconnectTimerRef.current) return;
+    const nextAttempt = autoReconnectAttemptsRef.current + 1;
+    autoReconnectAttemptsRef.current = nextAttempt;
+    setDiagReconnectAttempts(nextAttempt);
+    const delayMs = nextAttempt === 1 ? 1200 : nextAttempt === 2 ? 2500 : 4500;
+    setLiveStatus('reconnecting');
+    setStatusNote(`Connection interrupted — reconnecting (${nextAttempt}/3)...`);
+    reconnectTimerRef.current = window.setTimeout(() => {
+      reconnectTimerRef.current = null;
+      if (intentionalCloseRef.current) return;
+      openLiveSocketRef.current(true);
+    }, delayMs);
+  }, []);
+
+  const openLiveSocket = useCallback(
+    (isReconnect: boolean) => {
+      if (intentionalCloseRef.current) return;
+      const myToken = ++runTokenRef.current;
+      closeSocketOnly();
+      clearResponseWatchdog();
+
+      setLiveStatus(isReconnect ? 'reconnecting' : 'connecting');
+      setStatusNote(isReconnect ? 'Reconnecting to Gemini Live with call memory...' : 'Connecting to Gemini Live...');
+      if (!isReconnect) setErrorMsg(null);
+
+      // Ensure output AudioContext exists and stays awake across reconnects
+      if (!outputCtxRef.current || outputCtxRef.current.state === 'closed') {
+        try {
+          const outCtx = createSafeAudioContext(24000);
+          const gain = outCtx.createGain();
+          gain.gain.value = speakerOnRef.current ? 1 : 0;
+          const analyser = outCtx.createAnalyser();
+          analyser.fftSize = 256;
+          analyser.smoothingTimeConstant = 0.55;
+          gain.connect(analyser);
+          analyser.connect(outCtx.destination);
+          outputCtxRef.current = outCtx;
+          outputGainRef.current = gain;
+          outputAnalyserRef.current = analyser;
+          nextStartTimeRef.current = outCtx.currentTime;
+          setDiagPlaybackState(outCtx.state as 'running' | 'suspended' | 'closed');
+          outCtx.onstatechange = () => {
+            setDiagPlaybackState(outCtx.state as 'running' | 'suspended' | 'closed');
+          };
+          if (outCtx.state === 'suspended') {
+            outCtx.resume().catch(() => {
+              setAudioBlocked(true);
+              setDiagPlaybackState('blocked');
+            });
+          }
+        } catch {
+          setAudioBlocked(true);
+          setDiagPlaybackState('blocked');
+        }
+      } else if (outputCtxRef.current.state === 'suspended') {
+        outputCtxRef.current.resume().catch(() => setAudioBlocked(true));
+      }
+
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${window.location.host}/api/live`);
+      wsRef.current = ws;
+
+      ws.onopen = async () => {
+        if (myToken !== runTokenRef.current) {
+          ws.close();
+          return;
+        }
+        const authToken = await auth.currentUser?.getIdToken().catch(() => null);
+        if (myToken !== runTokenRef.current || ws.readyState !== WebSocket.OPEN) {
+          ws.close();
+          return;
+        }
+        ws.send(
+          JSON.stringify({
+            type: 'init',
+            authToken: authToken || undefined,
+            config: {
+              industry: prospect.industry,
+              market: prospect.accent === 'american' ? 'US' : 'UK',
+              currency: prospect.accent === 'american' ? 'USD' : 'GBP',
+              offerPrice: scenario.id === 'vs-high-ticket' ? 12000 : 4500,
+              personality: prospect.personality,
+              difficulty,
+              scenario: `${SCENARIO_DISPLAY_LABELS[scenario.id] || scenario.title}: ${scenario.context}`,
+              objective: scenario.objective,
+              objectionType: prospect.objections[0] || 'Natural mix',
+              drillFocus: 'video_call_studio',
+              accent: prospect.accent,
+              gender:
+                prospect.id === 'pro-friendly' ||
+                prospect.id === 'pro-skeptical' ||
+                prospect.id === 'pro-talkative' ||
+                prospect.id === 'pro-indecisive' ||
+                prospect.id === 'pro-experienced'
+                  ? 'female'
+                  : 'male',
+              voiceName:
+                prospect.id === 'pro-friendly' ||
+                prospect.id === 'pro-skeptical' ||
+                prospect.id === 'pro-indecisive'
+                  ? 'Kore'
+                  : prospect.id === 'pro-talkative' || prospect.id === 'pro-experienced'
+                  ? 'Zephyr'
+                  : prospect.accent === 'british'
+                  ? 'Charon'
+                  : 'Puck',
+              voicePersonality:
+                prospect.personality === 'Friendly'
+                  ? 'Warm'
+                  : prospect.personality === 'Skeptical'
+                  ? 'Skeptical'
+                  : 'Calm',
+              prospect: {
+                fullName: prospect.name,
+                age: 38,
+                occupation: prospect.role,
+                location: prospect.accent === 'american' ? 'Austin' : 'London',
+                decisionMakingStyle: prospect.decisionProcess,
+                previousExperiences: prospect.previousExperiences,
+                personalGoals: prospect.goals,
+                personalProblems: prospect.problems,
+                financialConcerns: prospect.budgetContext,
+                hiddenBackstory: prospect.background,
+                hiddenObjections: prospect.objections,
+                openingLineForCloser: scenario.starterPrompt,
+              },
+              conversationHistory: isReconnect
+                ? turnsRef.current.slice(-24).map((t) => ({ sender: t.sender, text: t.text }))
+                : [],
+              prospectMemory: isReconnect ? memoryRef.current : undefined,
+            },
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        if (myToken !== runTokenRef.current) return;
+        let msg: any;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+
+        if (msg.type === 'ready') {
+          if (!isReconnect) {
+            startTimeRef.current = Date.now();
+            setElapsedSec(0);
+          }
+          autoReconnectAttemptsRef.current = 0;
+          setErrorMsg(null);
+          setLiveStatus('connected');
+          setDiagAiState('idle');
+          setStatusNote(isReconnect ? 'Reconnected — prospect memory preserved' : 'Live Gemini Audio Connected');
+
+          if (micStreamRef.current) {
+            const liveTrack = micStreamRef.current.getAudioTracks().find((t) => t.readyState === 'live');
+            if (liveTrack) {
+              ensureInputCapture(micStreamRef.current, myToken);
+              setDiagMicState(micMutedRef.current ? 'muted' : 'live');
+            } else {
+              setMicAvailable(false);
+              setDiagMicState('interrupted');
+            }
+          }
+          return;
+        }
+
+        if (msg.type === 'reconnecting') {
+          setLiveStatus('reconnecting');
+          setStatusNote(msg.reason || 'Refreshing live Gemini session...');
+          return;
+        }
+
+        if (msg.type === 'resumed') {
+          serverResumesRef.current += 1;
+          setDiagServerResumes(serverResumesRef.current);
+          autoReconnectAttemptsRef.current = 0;
+          setErrorMsg(null);
+          setLiveStatus('connected');
+          setDiagAiState('idle');
+          setStatusNote('Session refreshed seamlessly — conversation memory kept');
+          if (micStreamRef.current) {
+            ensureInputCapture(micStreamRef.current, myToken);
+          }
+          return;
+        }
+
+        if (msg.type === 'goAway') {
+          setStatusNote(`Refreshing live session (${msg.timeLeft || 'rotating'})...`);
+          return;
+        }
+
+        if (msg.type === 'audio' && typeof msg.data === 'string') {
+          scheduleAudioChunk(msg.data);
+          return;
+        }
+
+        if (msg.type === 'inputTranscript' && typeof msg.text === 'string') {
+          if (outputBufferRef.current.trim()) {
+            commitTurn('prospect', outputBufferRef.current);
+            outputBufferRef.current = '';
+            setLiveProspectCaption('');
+          }
+          inputBufferRef.current += msg.text;
+          setLiveUserCaption(inputBufferRef.current);
+          return;
+        }
+
+        if (msg.type === 'outputTranscript' && typeof msg.text === 'string') {
+          clearResponseWatchdog();
+          setDiagLastResponseAt(new Date().toLocaleTimeString());
+          if (inputBufferRef.current.trim()) {
+            commitTurn('user', inputBufferRef.current);
+            inputBufferRef.current = '';
+            setLiveUserCaption('');
+          }
+          outputBufferRef.current += msg.text;
+          setLiveProspectCaption(outputBufferRef.current);
+          return;
+        }
+
+        if (msg.type === 'interrupted') {
+          stopAllPlayback();
+          if (outputBufferRef.current.trim()) {
+            commitTurn('prospect', outputBufferRef.current);
+            outputBufferRef.current = '';
+            setLiveProspectCaption('');
+          }
+          return;
+        }
+
+        if (msg.type === 'turnComplete') {
+          clearResponseWatchdog();
+          setDiagLastResponseAt(new Date().toLocaleTimeString());
+          if (inputBufferRef.current.trim()) {
+            commitTurn('user', inputBufferRef.current);
+            inputBufferRef.current = '';
+            setLiveUserCaption('');
+          }
+          if (outputBufferRef.current.trim()) {
+            commitTurn('prospect', outputBufferRef.current);
+            outputBufferRef.current = '';
+            setLiveProspectCaption('');
+          }
+          if (activeSourcesRef.current.size === 0) {
+            setActivity((prev) => (prev === 'speaking' ? 'idle' : prev));
+            setDiagAiState('idle');
+          }
+          return;
+        }
+
+        if (msg.type === 'error') {
+          clearResponseWatchdog();
+          const errText = msg.message || 'Gemini Live connection error.';
+          setErrorMsg(errText);
+          setDiagAiState('error');
+          setLiveStatus('error');
+          setStatusNote('Connection error');
+          return;
+        }
+
+        if (msg.type === 'closed') {
+          clearResponseWatchdog();
+          if (!intentionalCloseRef.current) {
+            if (msg.canReconnect !== false && autoReconnectAttemptsRef.current < 3) {
+              scheduleAutoReconnect(msg.reason || 'session closed');
+            } else {
+              setLiveStatus('disconnected');
+              setStatusNote(msg.reason || 'Call disconnected');
+              setDiagAiState('idle');
+            }
+          }
+        }
+      };
+
+      ws.onerror = () => {
+        if (myToken !== runTokenRef.current || intentionalCloseRef.current) return;
+        setErrorMsg('Live audio connection dropped. Checking reconnection...');
+        setDiagAiState('error');
+      };
+
+      ws.onclose = () => {
+        if (myToken !== runTokenRef.current || intentionalCloseRef.current) return;
+        clearResponseWatchdog();
+        if (autoReconnectAttemptsRef.current < 3) {
+          scheduleAutoReconnect('network closed');
+        } else {
+          setLiveStatus((prev) => (prev === 'error' ? prev : 'disconnected'));
+          setStatusNote('Call disconnected. Click Reconnect to continue with memory.');
+        }
+      };
+    },
+    [
+      clearResponseWatchdog,
+      closeSocketOnly,
+      commitTurn,
+      difficulty,
+      ensureInputCapture,
+      prospect,
+      scenario,
+      scheduleAudioChunk,
+      scheduleAutoReconnect,
+      stopAllPlayback,
+    ]
+  );
+
+  useEffect(() => {
+    openLiveSocketRef.current = openLiveSocket;
+  }, [openLiveSocket]);
+
+  const reconnectPreservingCall = useCallback(() => {
+    intentionalCloseRef.current = false;
+    autoReconnectAttemptsRef.current = 0;
+    setDiagReconnectAttempts(0);
+    setErrorMsg(null);
+    openLiveSocket(turnsRef.current.length > 0);
+  }, [openLiveSocket]);
 
   const startLiveVideoCall = useCallback(async () => {
     const myToken = ++runTokenRef.current;
@@ -512,9 +1144,11 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
     setMediaNotice(null);
     setAudioBlocked(false);
     setMicMuted(false);
+    micMutedRef.current = false;
     setSpeakerOn(true);
     setElapsedSec(0);
     setTurns([]);
+    turnsRef.current = [];
     setLiveUserCaption('');
     setLiveProspectCaption('');
     setFallbackDraft('');
@@ -524,6 +1158,18 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
     lastCoachTurnCountRef.current = 0;
     inputBufferRef.current = '';
     outputBufferRef.current = '';
+    autoReconnectAttemptsRef.current = 0;
+    serverResumesRef.current = 0;
+    chunksSentRef.current = 0;
+    chunksPlayedRef.current = 0;
+    setDiagReconnectAttempts(0);
+    setDiagServerResumes(0);
+    setDiagChunksSent(0);
+    setDiagChunksPlayed(0);
+    setDiagQueuedSources(0);
+    setDiagLastResponseAt('—');
+    setDiagAiState('idle');
+    setDiagMicState('idle');
 
     const initialEmotion: StudioEmotion =
       prospect.personality === 'Skeptical' ? 'Hesitation' : 'Curiosity';
@@ -531,40 +1177,20 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
       prospect.personality === 'Skeptical' ? 42 : prospect.personality === 'Friendly' ? 68 : 55;
     setEmotion(initialEmotion);
     setTrust(initialTrust);
-    setMemory({
+    const initialMemory = {
       ...createEmptyMemory(),
       goals: [...prospect.goals.slice(0, 1)],
       concerns: [...prospect.currentConcerns.slice(0, 1)],
-    });
+    };
+    setMemory(initialMemory);
+    memoryRef.current = initialMemory;
 
-    // 1. Set up 24kHz audio playback pipeline + AnalyserNode for real lip-sync
-    try {
-      const outCtx = createSafeAudioContext(24000);
-      const gain = outCtx.createGain();
-      gain.gain.value = 1;
-      const analyser = outCtx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.55;
-      gain.connect(analyser);
-      analyser.connect(outCtx.destination);
-      outputCtxRef.current = outCtx;
-      outputGainRef.current = gain;
-      outputAnalyserRef.current = analyser;
-      nextStartTimeRef.current = outCtx.currentTime;
-      if (outCtx.state === 'suspended') {
-        outCtx.resume().catch(() => setAudioBlocked(true));
-      }
-    } catch {
-      setAudioBlocked(true);
-    }
-
-    // 2. Request microphone access (required for voice; graceful text fallback if denied)
-    let micStream: MediaStream | null = null;
+    // 1. Request microphone access (graceful text fallback if denied)
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('Browser media API unavailable.');
       }
-      micStream = await navigator.mediaDevices.getUserMedia({
+      const micStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -576,15 +1202,31 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
         micStream.getTracks().forEach((t) => t.stop());
         return;
       }
+      // Listen for mid-call mic interruption (headset unplugged, OS revocation)
+      micStream.getAudioTracks().forEach((track) => {
+        track.onended = () => {
+          setMicAvailable(false);
+          setDiagMicState('interrupted');
+          setMediaNotice('Microphone disconnected during call. Reconnect your mic or type messages below.');
+        };
+        track.onmute = () => {
+          setDiagMicState('interrupted');
+        };
+        track.onunmute = () => {
+          setDiagMicState(micMutedRef.current ? 'muted' : 'live');
+        };
+      });
       micStreamRef.current = micStream;
       setMicAvailable(true);
+      setDiagMicState('live');
     } catch {
       if (myToken !== runTokenRef.current) return;
       setMicAvailable(false);
+      setDiagMicState('unavailable');
       setMediaNotice('Microphone permission denied or no mic detected. You can still type messages below to talk with the live AI prospect.');
     }
 
-    // 3. Optionally request camera preview without blocking the call if denied
+    // 2. Optionally request camera preview without blocking the call if denied
     try {
       if (navigator.mediaDevices?.getUserMedia) {
         const camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
@@ -599,211 +1241,14 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
         }
       }
     } catch {
-      // Camera is optional — silently stay camera-off without blocking call
       setCamActive(false);
     }
 
     if (myToken !== runTokenRef.current) return;
 
-    // 4. Open Gemini Live WebSocket bridge (/api/live)
-    setStatusNote('Connecting to Gemini Live...');
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}/api/live`);
-    wsRef.current = ws;
-
-    ws.onopen = async () => {
-      if (myToken !== runTokenRef.current) {
-        ws.close();
-        return;
-      }
-      const authToken = await auth.currentUser?.getIdToken().catch(() => null);
-      if (myToken !== runTokenRef.current) {
-        ws.close();
-        return;
-      }
-      ws.send(
-        JSON.stringify({
-          type: 'init',
-          authToken: authToken || undefined,
-          config: {
-            industry: prospect.industry,
-            market: prospect.accent === 'american' ? 'US' : 'UK',
-            currency: prospect.accent === 'american' ? 'USD' : 'GBP',
-            offerPrice: scenario.id === 'vs-high-ticket' ? 12000 : 4500,
-            personality: prospect.personality,
-            difficulty,
-            scenario: `${SCENARIO_DISPLAY_LABELS[scenario.id] || scenario.title}: ${scenario.context}`,
-            objective: scenario.objective,
-            objectionType: prospect.objections[0] || 'Natural mix',
-            drillFocus: 'video_call_studio',
-            accent: prospect.accent,
-            gender: prospect.id === 'pro-friendly' || prospect.id === 'pro-skeptical' || prospect.id === 'pro-talkative' || prospect.id === 'pro-indecisive' || prospect.id === 'pro-experienced' ? 'female' : 'male',
-            voiceName:
-              prospect.id === 'pro-friendly' || prospect.id === 'pro-skeptical' || prospect.id === 'pro-indecisive'
-                ? 'Kore'
-                : prospect.id === 'pro-talkative' || prospect.id === 'pro-experienced'
-                ? 'Zephyr'
-                : prospect.accent === 'british'
-                ? 'Charon'
-                : 'Puck',
-            voicePersonality:
-              prospect.personality === 'Friendly'
-                ? 'Warm'
-                : prospect.personality === 'Skeptical'
-                ? 'Skeptical'
-                : 'Calm',
-            prospect: {
-              fullName: prospect.name,
-              age: 38,
-              occupation: prospect.role,
-              location: prospect.accent === 'american' ? 'Austin' : 'London',
-              decisionMakingStyle: prospect.decisionProcess,
-              previousExperiences: prospect.previousExperiences,
-              personalGoals: prospect.goals,
-              personalProblems: prospect.problems,
-              financialConcerns: prospect.budgetContext,
-              hiddenBackstory: prospect.background,
-              hiddenObjections: prospect.objections,
-              openingLineForCloser: scenario.starterPrompt,
-            },
-          },
-        })
-      );
-    };
-
-    ws.onmessage = (event) => {
-      if (myToken !== runTokenRef.current) return;
-      let msg: any;
-      try {
-        msg = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-
-      if (msg.type === 'ready') {
-        startTimeRef.current = Date.now();
-        setElapsedSec(0);
-        setLiveStatus('connected');
-        setStatusNote('Live Gemini Audio Connected');
-
-        // Start 16kHz PCM mic capture stream into Gemini Live
-        if (micStream && !inputCtxRef.current) {
-          try {
-            const inCtx = createSafeAudioContext();
-            inputCtxRef.current = inCtx;
-            const src = inCtx.createMediaStreamSource(micStream);
-            const proc = inCtx.createScriptProcessor(4096, 1, 1);
-            processorRef.current = proc;
-            src.connect(proc);
-            proc.connect(inCtx.destination);
-
-            proc.onaudioprocess = (ev) => {
-              if (myToken !== runTokenRef.current || micMutedRef.current) return;
-              if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-
-              const samples = ev.inputBuffer.getChannelData(0);
-              const rms = computeRmsEnergy(samples);
-              if (rms > 0.022) {
-                setActivity((prev) => (prev === 'speaking' ? prev : 'listening'));
-                if (userSpeakingHoldRef.current) {
-                  window.clearTimeout(userSpeakingHoldRef.current);
-                }
-                userSpeakingHoldRef.current = window.setTimeout(() => {
-                  setActivity((prev) => (prev === 'listening' ? 'idle' : prev));
-                }, 420);
-              }
-
-              const down = downsampleTo16k(samples, inCtx.sampleRate);
-              wsRef.current.send(
-                JSON.stringify({ type: 'audio', data: float32ToPcm16Base64(down) })
-              );
-            };
-          } catch {
-            setMicAvailable(false);
-            setMediaNotice('Audio capture setup failed in this browser. Type below to send messages.');
-          }
-        }
-        return;
-      }
-
-      if (msg.type === 'audio' && typeof msg.data === 'string') {
-        scheduleAudioChunk(msg.data);
-        return;
-      }
-
-      if (msg.type === 'inputTranscript' && typeof msg.text === 'string') {
-        if (outputBufferRef.current.trim()) {
-          commitTurn('prospect', outputBufferRef.current);
-          outputBufferRef.current = '';
-          setLiveProspectCaption('');
-        }
-        inputBufferRef.current += msg.text;
-        setLiveUserCaption(inputBufferRef.current);
-        return;
-      }
-
-      if (msg.type === 'outputTranscript' && typeof msg.text === 'string') {
-        if (inputBufferRef.current.trim()) {
-          commitTurn('user', inputBufferRef.current);
-          inputBufferRef.current = '';
-          setLiveUserCaption('');
-        }
-        outputBufferRef.current += msg.text;
-        setLiveProspectCaption(outputBufferRef.current);
-        return;
-      }
-
-      if (msg.type === 'interrupted') {
-        stopAllPlayback();
-        if (outputBufferRef.current.trim()) {
-          commitTurn('prospect', outputBufferRef.current);
-          outputBufferRef.current = '';
-          setLiveProspectCaption('');
-        }
-        return;
-      }
-
-      if (msg.type === 'turnComplete') {
-        if (inputBufferRef.current.trim()) {
-          commitTurn('user', inputBufferRef.current);
-          inputBufferRef.current = '';
-          setLiveUserCaption('');
-        }
-        if (outputBufferRef.current.trim()) {
-          commitTurn('prospect', outputBufferRef.current);
-          outputBufferRef.current = '';
-          setLiveProspectCaption('');
-        }
-        return;
-      }
-
-      if (msg.type === 'error') {
-        setErrorMsg(msg.message || 'Gemini Live connection error.');
-        setLiveStatus('error');
-        setStatusNote('Connection error');
-        return;
-      }
-
-      if (msg.type === 'closed') {
-        if (!intentionalCloseRef.current) {
-          setLiveStatus('disconnected');
-          setStatusNote('Call disconnected');
-        }
-      }
-    };
-
-    ws.onerror = () => {
-      if (myToken !== runTokenRef.current) return;
-      setErrorMsg('Could not reach the live audio server (/api/live). Check your connection and retry.');
-      setLiveStatus('error');
-      setStatusNote('Network error');
-    };
-
-    ws.onclose = () => {
-      if (myToken !== runTokenRef.current || intentionalCloseRef.current) return;
-      setLiveStatus((prev) => (prev === 'error' ? prev : 'disconnected'));
-    };
-  }, [commitTurn, difficulty, prospect, scenario, scheduleAudioChunk, stopAllPlayback, teardownCall]);
+    // 3. Open Gemini Live WebSocket session
+    openLiveSocket(false);
+  }, [openLiveSocket, prospect, teardownCall]);
 
   const handleSendFallbackText = (e: React.FormEvent) => {
     e.preventDefault();
@@ -815,6 +1260,7 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
       setLiveProspectCaption('');
     }
     commitTurn('user', text);
+    armResponseWatchdog();
     wsRef.current.send(JSON.stringify({ type: 'text', text }));
     setFallbackDraft('');
   };
@@ -1301,12 +1747,20 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
                   className={`font-sans font-semibold text-[11px] ${
                     liveStatus === 'connected'
                       ? 'text-emerald-700'
+                      : liveStatus === 'reconnecting'
+                      ? 'text-amber-700'
                       : liveStatus === 'error'
                       ? 'text-rose-700'
                       : 'text-[#2563EB]'
                   }`}
                 >
-                  {liveStatus === 'connected' ? 'Live' : liveStatus === 'connecting' ? 'Connecting…' : liveStatus}
+                  {liveStatus === 'connected'
+                    ? 'Live'
+                    : liveStatus === 'reconnecting'
+                    ? 'Reconnecting…'
+                    : liveStatus === 'connecting'
+                    ? 'Connecting…'
+                    : liveStatus}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5 text-[#2563EB]" />
@@ -1417,11 +1871,20 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
                 >
                   <span>{use2DFallback ? 'Switch to 3D' : '2D Fallback'}</span>
                 </GlassButton>
+                <GlassButton
+                  type="button"
+                  variant={showDiagnostics ? 'primary' : 'glass'}
+                  onClick={() => setShowDiagnostics((v) => !v)}
+                  title="Show live call diagnostics"
+                >
+                  <Activity className="w-4 h-4" />
+                  <span className="hidden sm:inline">Diagnostics</span>
+                </GlassButton>
               </div>
 
               <div className="flex items-center gap-2">
                 {liveStatus === 'error' || liveStatus === 'disconnected' ? (
-                  <GlassButton type="button" variant="glass" onClick={startLiveVideoCall}>
+                  <GlassButton type="button" variant="glass" onClick={reconnectPreservingCall}>
                     Reconnect
                   </GlassButton>
                 ) : null}
@@ -1457,6 +1920,49 @@ export const VideoCallStudioView: React.FC<VideoCallStudioViewProps> = ({
               </GlassButton>
             </form>
             <p className="text-[11px] text-[#64748B]">{statusNote}</p>
+
+            {showDiagnostics ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/75 text-[11px]">
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <p className="text-[#64748B]">Connection</p>
+                  <p className="font-mono font-semibold text-[#0F172A] capitalize">{liveStatus}</p>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <p className="text-[#64748B]">Microphone</p>
+                  <p className="font-mono font-semibold text-[#0F172A] capitalize">{diagMicState}</p>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <p className="text-[#64748B]">Audio Input</p>
+                  <p className="font-mono font-semibold text-[#0F172A]">
+                    {diagInputState} · {diagChunksSent} chunks
+                  </p>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <p className="text-[#64748B]">AI Response</p>
+                  <p className="font-mono font-semibold text-[#0F172A] capitalize">{diagAiState}</p>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <p className="text-[#64748B]">Audio Playback</p>
+                  <p className="font-mono font-semibold text-[#0F172A]">
+                    {diagPlaybackState} · {diagChunksPlayed} ({diagQueuedSources} q)
+                  </p>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <p className="text-[#64748B]">Duration</p>
+                  <p className="font-mono font-semibold text-[#0F172A] tabular-nums">{formatClock(elapsedSec)}</p>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <p className="text-[#64748B]">Last AI Reply</p>
+                  <p className="font-mono font-semibold text-[#0F172A] tabular-nums">{diagLastResponseAt}</p>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <p className="text-[#64748B]">Reconnects</p>
+                  <p className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                    {diagReconnectAttempts}/3 · {diagServerResumes} resumed
+                  </p>
+                </div>
+              </div>
+            ) : null}
           </GlassCard>
         </div>
 

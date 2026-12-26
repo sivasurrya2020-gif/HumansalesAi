@@ -127,6 +127,15 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
     let renderDirty = false;
     const timer = new THREE.Timer();
     timer.connect(document);
+    let safeElapsed = 0;
+
+    const stepTimer = (timestamp?: number) => {
+      timer.update(timestamp);
+      const rawDelta = timer.getDelta();
+      const delta = Number.isFinite(rawDelta) ? Math.max(0, Math.min(rawDelta, 0.05)) : 0;
+      safeElapsed += delta;
+      return delta;
+    };
 
     const clearScheduled = () => {
       if (rafId) {
@@ -150,9 +159,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
         rafId = 0;
         if (disposed) return;
         renderDirty = false;
-        timer.update(timestamp);
-        const delta = Math.min(timer.getDelta(), 0.05);
-        controllerRef.current?.update?.(delta, timer.getElapsed(), _pointer);
+        const delta = stepTimer(timestamp);
+        controllerRef.current?.update?.(delta, safeElapsed, _pointer);
         renderer.render(scene, camera);
         const done = () => {
           renderBusy = false;
@@ -246,9 +254,8 @@ export const ThreeCanvas: React.FC<ThreeCanvasProps> = ({
           rafId = 0;
           return;
         }
-        timer.update(timestamp);
-        const delta = Math.min(timer.getDelta(), 0.05);
-        controllerRef.current?.update?.(delta, timer.getElapsed(), _pointer);
+        const delta = stepTimer(timestamp);
+        controllerRef.current?.update?.(delta, safeElapsed, _pointer);
         renderer.render(scene, camera);
         if (software) {
           afterSoftwareDraw(renderer, () => tick(), (id) => {
